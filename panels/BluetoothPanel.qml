@@ -23,7 +23,7 @@ PanelBase {
   property var sortNames: ({})
 
   readonly property var adapter: Bluetooth.defaultAdapter
-  readonly property bool enabled: root.adapter ? root.adapter.enabled : false
+  readonly property bool enabled: root.adapter !== null && BtPower.powered
   readonly property bool scanning: scanProc.running
   readonly property bool interacting: root.expanded !== "" || root.confirmRemove !== "" || root.activating !== ""
 
@@ -335,6 +335,7 @@ PanelBase {
       battery[root.nameOf(device)] = device.batteryAvailable ? root.batteryPct(device) : -1
     }
     return {
+      enabled: root.enabled,
       expanded: root.expanded,
       confirm: root.confirmRemove,
       activating: root.activating,
@@ -502,9 +503,7 @@ PanelBase {
       enabled: root.adapter !== null
       opacity: root.adapter ? 1 : 0.4
       checked: root.enabled
-      onToggled: if (root.adapter) {
-        root.adapter.enabled = !root.adapter.enabled
-      }
+      onToggled: BtPower.setPowered(!root.enabled)
     }
   }
 

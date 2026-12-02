@@ -15,14 +15,12 @@ BarButton {
 
   onClicked: Panels.toggle("bluetooth", root.screen.name)
   onRightClicked: {
-    if (adapter) {
-      adapter.enabled = !adapter.enabled
-    }
+    BtPower.setPowered(!root.on)
   }
   onMiddleClicked: Quickshell.execDetached(["bash", "-lc", "bluetoothctl power off; sleep 0.5; bluetoothctl power on"])
 
   readonly property var adapter: Bluetooth.defaultAdapter
-  readonly property bool on: adapter ? adapter.enabled : false
+  readonly property bool on: BtPower.powered
   readonly property bool connected: {
     if (!adapter) {
       return false
