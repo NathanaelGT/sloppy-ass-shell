@@ -1765,6 +1765,12 @@ PanelBase {
     id: powerHeader
 
     title: "Power"
+
+    IconButton {
+      name: IdleEngine.caffeine ? "coffee" : "coffee-off"
+      iconColor: IdleEngine.caffeine ? Theme.primary : Theme.text
+      onClicked: IdleEngine.caffeine = !IdleEngine.caffeine
+    }
   }
 
   Grid {

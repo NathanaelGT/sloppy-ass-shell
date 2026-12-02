@@ -266,6 +266,12 @@ three seconds of continuous playback, which stops the chain and resets it.
 Every timeout therefore counts from the last input with no media playing,
 or from the moment playback stops; a sub-second alert never arms it.
 
+**Caffeine hold**:
+The user-toggled block on the Idle chain's Suspend stage, toggled from the
+Power panel header. Dim, DPMS off and Lock still run; only Suspend is
+skipped, locked or not. Survives reloads, not restarts.
+_Avoid_: caffeine mode, keep-awake
+
 **Chime**:
 The arrival sound. Plays on every arrival not muted by DND (Critical
 excepted) or Locked — even when the Banner is suppressed by an open

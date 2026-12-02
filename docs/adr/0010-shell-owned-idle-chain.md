@@ -98,3 +98,13 @@ regardless of whether the firmware re-lit the panels. The chain re-arming
 from wake means a machine woken unattended re-dims after 3 min, blanks after
 5, and suspends again after another 1.5 h — an untouched machine does not
 stay lit indefinitely.
+
+## Addendum: Caffeine hold
+
+The Caffeine hold (glossary) skips only the Suspend stage, unlike the Media
+hold which stops the whole chain: the user wants the machine awake, not the
+screens lit. It applies while locked too, since enabling it is deliberate.
+It lives in `PersistentProperties` so it survives reloads but never a
+restart — a forgotten toggle must not keep the machine awake forever.
+Turning it off past the Suspend deadline with no input (e.g. via IPC)
+suspends on the next tick.

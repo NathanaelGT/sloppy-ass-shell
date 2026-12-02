@@ -10,6 +10,7 @@ Singleton {
   property bool mediaHold: false
   property real elapsedMs: 0
   property real lastTickAt: 0
+  property alias caffeine: persisted.caffeine
 
   readonly property bool audioPlaying: {
     const list = Media.players
@@ -101,7 +102,7 @@ Singleton {
     const stages = IdleConfig.stages
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]
-      if (!stage.enabled || applied[stage.kind] || stage.afterSeconds > elapsed) {
+      if (!stage.enabled || applied[stage.kind] || stage.afterSeconds > elapsed || (stage.kind === "suspend" && caffeine)) {
         continue
       }
       applyStage(stage.kind)
@@ -116,6 +117,14 @@ Singleton {
   onAudioPlayingChanged: root.syncHold()
 
   Component.onCompleted: root.syncHold()
+
+  PersistentProperties {
+    id: persisted
+
+    reloadableId: "idleEngine"
+
+    property bool caffeine: false
+  }
 
   Timer {
     id: holdArm

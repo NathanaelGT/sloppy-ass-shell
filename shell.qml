@@ -68,6 +68,14 @@ ShellRoot {
       LockState.requestLock()
     }
 
+    function setCaffeine(state: bool): void {
+      IdleEngine.caffeine = state
+    }
+
+    function caffeine(): bool {
+      return IdleEngine.caffeine
+    }
+
     function locked(): bool {
       return LockState.sessionLocked
     }
@@ -2688,7 +2696,8 @@ ShellRoot {
         locked: LockState.sessionLocked,
         lockedStartSeconds: IdleConfig.lockedStartSeconds,
         audioPlaying: IdleEngine.audioPlaying,
-        mediaHold: IdleEngine.mediaHold
+        mediaHold: IdleEngine.mediaHold,
+        caffeine: IdleEngine.caffeine
       })
     }
 

@@ -14,6 +14,8 @@ Singleton {
       "bluetooth": "\uea37",
       "bluetooth-off": "\ueceb",
       "bluetooth-connected": "\uecea",
+      "coffee": "\uef0e",
+      "coffee-off": "\uf106",
       "volume": "\ueb51",
       "volume-1": "\ueb51",
       "volume-2": "\ueb4f",
