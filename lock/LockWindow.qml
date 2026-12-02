@@ -24,6 +24,13 @@ PanelWindow {
     }
   }
 
+  Component.onCompleted: {
+    if (root.shown) {
+      root.fadeVisible = true
+      fadeInAnim.restart()
+    }
+  }
+
   screen: modelData
   color: "transparent"
   visible: root.fadeVisible
@@ -40,6 +47,26 @@ PanelWindow {
   aboveWindows: true
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+  Connections {
+    target: LockState
+
+    function onRefocusRequested() {
+      if (root.screenId !== Hypr.focusedScreenName) {
+        return
+      }
+      root.WlrLayershell.keyboardFocus = WlrKeyboardFocus.None
+      regrabTimer.restart()
+    }
+  }
+
+  Timer {
+    id: regrabTimer
+
+    interval: 100
+
+    onTriggered: root.WlrLayershell.keyboardFocus = WlrKeyboardFocus.Exclusive
+  }
 
   Item {
     id: content

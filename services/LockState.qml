@@ -26,6 +26,8 @@ Singleton {
   readonly property int blurRestSize: 3
   readonly property int blurRestPasses: 1
 
+  signal refocusRequested
+
   function applyBlur() {
     Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { blur = { size = " + root.blurLockSize + ", passes = " + root.blurLockPasses + " } } })"])
   }
@@ -328,6 +330,31 @@ Singleton {
 
     onTriggered: if ((root.sessionLocked || root.previewActive) && root.pendingPassword !== "" && !root.authenticating) {
       root.startAuthRetry()
+    }
+  }
+
+  Process {
+    id: sleepWatch
+
+    running: root.sessionLocked
+    command: ["dbus-monitor", "--system", "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"]
+
+    stdout: SplitParser {
+      onRead: line => {
+        if (line.trim() === "boolean false") {
+          refocusTimer.restart()
+        }
+      }
+    }
+  }
+
+  Timer {
+    id: refocusTimer
+
+    interval: 300
+
+    onTriggered: if (root.sessionLocked) {
+      root.refocusRequested()
     }
   }
 

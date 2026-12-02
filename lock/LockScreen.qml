@@ -38,6 +38,12 @@ Item {
   Connections {
     target: LockState
 
+    function onRefocusRequested() {
+      if (root.acceptInput) {
+        field.forceActiveFocus()
+      }
+    }
+
     function onFieldTextChanged() {
       if (field.text !== LockState.fieldText) {
         field.text = LockState.fieldText
