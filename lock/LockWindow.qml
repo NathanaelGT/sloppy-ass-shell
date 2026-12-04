@@ -15,9 +15,11 @@ PanelWindow {
   onShownChanged: {
     if (root.shown) {
       fadeOutAnim.stop()
+      content.opacity = LockState.blackout ? 1 : 0
       root.fadeVisible = true
-      content.opacity = 0
-      fadeInAnim.restart()
+      if (!LockState.blackout) {
+        fadeInAnim.restart()
+      }
     } else {
       fadeInAnim.stop()
       fadeOutAnim.restart()
@@ -33,7 +35,7 @@ PanelWindow {
 
   screen: modelData
   color: "transparent"
-  visible: root.fadeVisible
+  visible: root.fadeVisible || LockState.blackout || blackCover.visible
   WlrLayershell.namespace: "quickshell-lock"
 
   anchors {
@@ -84,6 +86,28 @@ PanelWindow {
       screenName: root.screenId
       preview: false
       shown: root.fadeVisible
+    }
+  }
+
+  Rectangle {
+    id: blackCover
+
+    anchors.fill: parent
+    color: "black"
+    opacity: LockState.blackout ? 1 : 0
+    visible: opacity > 0
+
+    Behavior on opacity {
+      NumberAnimation {
+        duration: 500
+        easing.type: Easing.OutSine
+      }
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: Qt.BlankCursor
+      onPressed: LockState.blackout = false
     }
   }
 

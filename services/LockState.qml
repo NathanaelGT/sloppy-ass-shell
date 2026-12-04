@@ -10,6 +10,7 @@ Singleton {
   property bool previewActive: false
   property bool sessionLocked: false
   property bool secure: false
+  property bool blackout: false
   property bool authenticating: false
   property bool capsLock: false
   property int attempts: 0
@@ -106,15 +107,15 @@ Singleton {
   }
 
   function lockAndSuspend() {
-    if (!root.sessionLocked) {
-      root.closePreview()
-      Panels.close()
-      root.readCaps()
-      root.engage()
+    if (root.sessionLocked) {
+      suspendProc.running = true
+      return
     }
-    if (!Quickshell.execDetached(["bash", "-lc", "systemctl suspend || notify-send -a opencode -u critical opencode 'Suspend refused or failed'"])) {
-      Quickshell.execDetached(["notify-send", "-a", "opencode", "-u", "critical", "opencode", "Failed to spawn suspend"])
-    }
+    root.closePreview()
+    Panels.close()
+    root.readCaps()
+    root.blackout = true
+    blackoutTimer.restart()
   }
 
   function engage() {
@@ -137,6 +138,7 @@ Singleton {
     }
     root.sessionLocked = false
     root.secure = false
+    root.blackout = false
     root.attempts = 0
     root.error = ""
     root.fieldText = ""
@@ -333,15 +335,40 @@ Singleton {
     }
   }
 
+  Timer {
+    id: blackoutTimer
+
+    interval: 700
+
+    onTriggered: {
+      root.engage()
+      suspendProc.running = true
+    }
+  }
+
+  Process {
+    id: suspendProc
+
+    command: ["systemctl", "suspend"]
+
+    onExited: exitCode => {
+      if (exitCode !== 0) {
+        root.blackout = false
+        Quickshell.execDetached(["notify-send", "-a", "opencode", "-u", "critical", "opencode", "Suspend refused or failed"])
+      }
+    }
+  }
+
   Process {
     id: sleepWatch
 
-    running: root.sessionLocked
+    running: true
     command: ["dbus-monitor", "--system", "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"]
 
     stdout: SplitParser {
       onRead: line => {
         if (line.trim() === "boolean false") {
+          root.blackout = false
           refocusTimer.restart()
         }
       }

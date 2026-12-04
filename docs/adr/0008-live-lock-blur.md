@@ -49,7 +49,9 @@ like the real lock.
 
 The capture pipeline is gone: no `grim`, no per-screen `Process`, no
 capture map or capture-completes gate. Locking engages immediately on the
-trigger; Lock & Suspend engages and suspends back-to-back as before.
+trigger. Lock & Suspend fades every screen to black first, then engages
+under the black cover and suspends, so the lock is never seen before sleep;
+resume fades the cover out to reveal it.
 
 ## Consequences
 
