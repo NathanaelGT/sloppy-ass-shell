@@ -5,8 +5,10 @@ up=$(cut -d ' ' -f1 /proc/uptime 2>/dev/null)
 t1=$tmp/c
 t4=$tmp/g
 t5=$tmp/w
+t6=$tmp/p
+/run/wrappers/bin/qs-privstats procs > "$t6" 2>/dev/null
 
-awk -v self="${1:-0}" '
+awk -v self="${1:-0}" -v priv="$t6" '
   function rindex(s, t,  i, k) {
     k = 0
     while ((i = index(substr(s, k + 1), t)) > 0) {
@@ -161,6 +163,15 @@ awk -v self="${1:-0}" '
     }
     return orig
   }
+  BEGIN {
+    while ((getline line < priv) > 0) {
+      split(line, f, "\t")
+      if (f[1] == "I") {
+        pio[f[2]] = f[3] + 0
+      }
+    }
+    close(priv)
+  }
   {
     path = $0
     pid = path
@@ -201,6 +212,9 @@ awk -v self="${1:-0}" '
       } while ((getline line < ("/proc/" pid "/io")) > 0)
     }
     close("/proc/" pid "/io")
+    if (iob < 0 && (pid in pio)) {
+      iob = pio[pid]
+    }
     tk[pid] = f[12] + f[13]
     rs[pid] = rss
     io[pid] = iob
@@ -253,7 +267,11 @@ awk -v self="${1:-0}" '
   }
 ' <<< "$(ls -d /proc/[0-9]*/stat 2>/dev/null)" > "$t1"
 
-grep -H -e '^drm-client-id' -e '^drm-engine-' -e '^drm-memory-vram' /proc/[0-9]*/fdinfo/* 2>/dev/null | awk '
+if [ -s "$t6" ]; then
+  sed -n 's/^D\t//p' "$t6"
+else
+  grep -H -e '^drm-client-id' -e '^drm-engine-' -e '^drm-memory-vram' /proc/[0-9]*/fdinfo/* 2>/dev/null
+fi | awk '
   {
     path = $0
     sub(/:.*/, "", path)
@@ -295,7 +313,16 @@ grep -H -e '^drm-client-id' -e '^drm-engine-' -e '^drm-memory-vram' /proc/[0-9]*
   }
 ' > "$t4"
 
-ss -tinp state established 2>/dev/null | awk '
+ss -tinpe state established 2>/dev/null | awk -v priv="$t6" '
+  BEGIN {
+    while ((getline line < priv) > 0) {
+      split(line, f, "\t")
+      if (f[1] == "S" && !(f[3] in sp)) {
+        sp[f[3]] = f[2] + 0
+      }
+    }
+    close(priv)
+  }
   function pidget(s) {
     if (match(s, /pid=[0-9]+/)) {
       return substr(s, RSTART + 4, RLENGTH - 4) + 0
@@ -304,6 +331,9 @@ ss -tinp state established 2>/dev/null | awk '
   }
   /^[^ \t]/ {
     cur = pidget($0)
+    if (cur == 0 && match($0, /ino:[0-9]+/) && (substr($0, RSTART + 4, RLENGTH - 4) in sp)) {
+      cur = sp[substr($0, RSTART + 4, RLENGTH - 4)]
+    }
     next
   }
   /^[ \t]/ {
