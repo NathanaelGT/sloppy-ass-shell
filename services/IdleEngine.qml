@@ -47,11 +47,11 @@ Singleton {
         return
       }
     } else if (kind === "dpms") {
-      Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"off\" })"])
+      LockState.dpmsOff()
     } else if (kind === "lock") {
       LockState.requestLock()
     } else if (kind === "suspend") {
-      if (IdleConfig.testArm !== null) {
+      if (IdleConfig.testArm !== null || LockState.stayDark) {
         return
       }
       LockState.lockAndSuspend()
@@ -67,7 +67,9 @@ Singleton {
     if (kind === "dim") {
       Brightness.revert()
     } else if (kind === "dpms") {
-      Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"on\" })"])
+      if (!LockState.stayDark) {
+        LockState.dpmsOn()
+      }
     }
   }
 
@@ -82,6 +84,9 @@ Singleton {
   function handleWakeLine(message) {
     if (message.indexOf("System returned from sleep operation") === -1) {
       return
+    }
+    if (LockState.stayDark) {
+      LockState.ensureDark()
     }
     if (!running) {
       return
@@ -102,7 +107,7 @@ Singleton {
     const stages = IdleConfig.stages
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]
-      if (!stage.enabled || applied[stage.kind] || stage.afterSeconds > elapsed || (stage.kind === "suspend" && caffeine)) {
+      if (!stage.enabled || applied[stage.kind] || stage.afterSeconds > elapsed || (stage.kind === "suspend" && (caffeine || LockState.stayDark))) {
         continue
       }
       applyStage(stage.kind)
@@ -172,6 +177,12 @@ Singleton {
         root.revertAll()
         root.elapsedMs = 0
         root.lastTickAt = 0
+      }
+    }
+
+    function onStayDarkChanged() {
+      if (!LockState.stayDark && LockState.sessionLocked) {
+        root.restartBaseline()
       }
     }
   }

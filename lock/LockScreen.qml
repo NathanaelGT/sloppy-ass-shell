@@ -11,7 +11,7 @@ Item {
   property bool preview: false
   property bool shown: true
 
-  readonly property bool acceptInput: root.preview || LockState.secure
+  readonly property bool acceptInput: (root.preview || LockState.secure) && !LockState.stayDark
   readonly property bool failed: LockState.attempts > 0
   readonly property color fieldBorder: root.failed ? Theme.red : Theme.surfaceHigher
 
@@ -41,6 +41,14 @@ Item {
     function onRefocusRequested() {
       if (root.acceptInput) {
         field.forceActiveFocus()
+      } else if (LockState.stayDark) {
+        darkCatcher.forceActiveFocus()
+      }
+    }
+
+    function onStayDarkChanged() {
+      if (LockState.stayDark) {
+        darkCatcher.forceActiveFocus()
       }
     }
 
@@ -85,8 +93,10 @@ Item {
   MouseArea {
     anchors.fill: parent
 
-    cursorShape: Qt.PointingHandCursor
-    onClicked: field.forceActiveFocus()
+    cursorShape: LockState.stayDark ? Qt.BlankCursor : Qt.PointingHandCursor
+    onClicked: if (!LockState.stayDark) {
+      field.forceActiveFocus()
+    }
   }
 
   Column {
@@ -209,6 +219,21 @@ Item {
       font.pixelSize: Math.round(18 * Theme.scale)
       anchors.horizontalCenter: parent.horizontalCenter
       verticalAlignment: Text.AlignVCenter
+    }
+  }
+
+  Item {
+    id: darkCatcher
+
+    anchors.fill: parent
+    enabled: LockState.stayDark
+    focus: LockState.stayDark
+
+    Keys.onPressed: event => {
+      if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier)) {
+        LockState.wakeScreen()
+      }
+      event.accepted = true
     }
   }
 }

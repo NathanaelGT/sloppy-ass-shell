@@ -29,6 +29,12 @@ PanelBase {
       lock: true
     },
     {
+      icon: "screen-off",
+      label: "Blackout",
+      tint: Theme.teal,
+      dark: true
+    },
+    {
       icon: "suspend",
       label: "Lock & Suspend",
       tint: Theme.mauve,
@@ -59,6 +65,10 @@ PanelBase {
     Panels.close()
     if (action.lock) {
       LockState.requestLock()
+      return
+    }
+    if (action.dark) {
+      LockState.lockDark()
       return
     }
     if (action.suspend) {
@@ -111,7 +121,7 @@ PanelBase {
         root.run(0)
       }
       event.accepted = true
-    } else if (event.key >= Qt.Key_F2 && event.key <= Qt.Key_F4) {
+    } else if (event.key >= Qt.Key_F2 && event.key <= Qt.Key_F5) {
       if (!event.isAutoRepeat) {
         const row = rowRepeater.itemAt(event.key - Qt.Key_F2 + 1)
         if (row) {
@@ -139,7 +149,7 @@ PanelBase {
     if (event.isAutoRepeat) {
       return
     }
-    if (event.key >= Qt.Key_F2 && event.key <= Qt.Key_F4) {
+    if (event.key >= Qt.Key_F2 && event.key <= Qt.Key_F5) {
       const row = rowRepeater.itemAt(event.key - Qt.Key_F2 + 1)
       if (row) {
         row.endHold(true)

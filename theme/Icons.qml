@@ -95,6 +95,7 @@ Singleton {
       "eye-off": "\uecf3",
       "moon": "\ueaf8",
       "suspend": "\ueaf8",
+      "screen-off": "\uee78",
       "reload": "\uf3ae",
       "restart": "\uf3ae",
       "logout": "\ueba8",

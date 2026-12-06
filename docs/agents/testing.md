@@ -139,6 +139,13 @@ engages IMMEDIATELY on the trigger (~90 ms after SUPER+L via
 protocol in docs/adr/0008 guards against stale content). The real lock
 (SUPER+L, power-menu rows) is user-tested manually.
 
+Blackout (the power-menu row between Lock and Lock & Suspend) is also
+user-tested manually: it really locks, switches every output off through
+DPMS and swallows input until Alt+Enter. `test lockState` reports `dark` so a
+state inspection can confirm it ended; waking goes through
+`quickshell ipc call shell wakeScreen`, which also does a plain DPMS on when
+not dark.
+
 ## Idle chain (docs/adr/0010)
 
 `test idleState` dumps the loaded config
@@ -156,7 +163,9 @@ Dim (every monitor to 0, ddcutil first, brightnessctl last), DPMS off
 (global), Lock (the same engage as SUPER+L — the session is LOCKED for real,
 reloads are refused and the password is needed) — announce first and snapshot
 brightness (`dimmed`/`preDim`/`brightness` in `idleState`); any input reverts
-applied stages (DPMS on, pre-dim brightness back). `test idleDimRoundTrip`
+applied stages (DPMS on, pre-dim brightness back). While Blackout is active,
+input does not revert DPMS and the Suspend stage is skipped like Caffeine.
+`test idleDimRoundTrip`
 does a real dim to 0 with its own announce toast and auto-restores after 4 s
 — read `dimmed`/`preDim` back through `idleState` while it runs. Suspend
 never fires while armed (gated in the engine, not time-skipped), so a live

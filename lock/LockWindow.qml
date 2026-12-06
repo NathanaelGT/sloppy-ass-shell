@@ -107,7 +107,9 @@ PanelWindow {
     MouseArea {
       anchors.fill: parent
       cursorShape: Qt.BlankCursor
-      onPressed: LockState.blackout = false
+      onPressed: if (!LockState.stayDark) {
+        LockState.blackout = false
+      }
     }
   }
 

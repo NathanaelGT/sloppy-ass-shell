@@ -129,8 +129,8 @@ only.
 ## Power
 
 **Power menu**:
-The menu of actions that end or pause the session: lock, lock & suspend,
-reboot, shutdown.
+The menu of actions that end or pause the session: lock, blackout, lock &
+suspend, reboot, shutdown.
 _Avoid_: session menu, session shell
 
 **Hold-to-confirm**:
@@ -151,6 +151,15 @@ The full-screen surface the shell shows while Locked: the live desktop
 rendered blurred and dimmed behind it (compositor blur, docs/adr/0008),
 with the clock and the password field. Typing is accepted only once the
 compositor confirms the lock is secure. _Avoid_: login screen, greeter
+
+**Blackout**:
+The power menu's dark lock: the session locks, every output is switched off
+through DPMS, and the dark cover swallows every key and click — typing a
+password cannot unlock or light the screen. Alt+Enter is the only accepted
+input: it lights the outputs and returns to the normal Lock screen, ending
+the blackout. The Idle chain skips Suspend while blacked out, caffeine or
+not; lid close still suspends through logind.
+_Avoid_: dark mode, screen off
 
 ## Auth
 

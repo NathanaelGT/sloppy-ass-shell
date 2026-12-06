@@ -11,6 +11,7 @@ Singleton {
   property bool sessionLocked: false
   property bool secure: false
   property bool blackout: false
+  property bool stayDark: false
   property bool authenticating: false
   property bool capsLock: false
   property int attempts: 0
@@ -35,6 +36,14 @@ Singleton {
 
   function restoreBlur() {
     Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { blur = { size = " + root.blurRestSize + ", passes = " + root.blurRestPasses + " } } })"])
+  }
+
+  function dpmsOff() {
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"off\" })"])
+  }
+
+  function dpmsOn() {
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"on\" })"])
   }
 
   function noteScreen(screen) {
@@ -118,6 +127,38 @@ Singleton {
     blackoutTimer.restart()
   }
 
+  function lockDark() {
+    if (root.sessionLocked) {
+      return
+    }
+    root.closePreview()
+    Panels.close()
+    root.readCaps()
+    root.stayDark = true
+    root.blackout = true
+    darkTimer.restart()
+  }
+
+  function wakeScreen() {
+    root.dpmsOn()
+    if (!root.stayDark) {
+      return
+    }
+    root.stayDark = false
+    root.blackout = false
+    root.readCaps()
+  }
+
+  function ensureDark() {
+    if (!root.stayDark) {
+      return
+    }
+    if (!root.sessionLocked) {
+      root.engage()
+    }
+    root.dpmsOff()
+  }
+
   function engage() {
     if (root.sessionLocked) {
       return
@@ -139,6 +180,7 @@ Singleton {
     root.sessionLocked = false
     root.secure = false
     root.blackout = false
+    root.stayDark = false
     root.attempts = 0
     root.error = ""
     root.fieldText = ""
@@ -149,6 +191,9 @@ Singleton {
   }
 
   function submit(password) {
+    if (root.stayDark) {
+      return false
+    }
     if (root.authenticating) {
       return false
     }
@@ -234,6 +279,7 @@ Singleton {
       preview: root.previewActive,
       locked: root.sessionLocked,
       secure: root.secure,
+      dark: root.stayDark,
       attempts: root.attempts,
       error: root.error,
       capsLock: root.capsLock,
@@ -251,6 +297,7 @@ Singleton {
 
   Component.onCompleted: {
     Quickshell.execDetached(["bash", "-lc", "loginctl show-session self -p LockedHint | grep -q yes && busctl call --system org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetLockedHint b false || true"])
+    root.dpmsOn()
   }
 
   Timer {
@@ -346,6 +393,14 @@ Singleton {
     }
   }
 
+  Timer {
+    id: darkTimer
+
+    interval: 700
+
+    onTriggered: root.ensureDark()
+  }
+
   Process {
     id: suspendProc
 
@@ -368,7 +423,11 @@ Singleton {
     stdout: SplitParser {
       onRead: line => {
         if (line.trim() === "boolean false") {
-          root.blackout = false
+          if (root.stayDark) {
+            root.ensureDark()
+          } else {
+            root.blackout = false
+          }
           refocusTimer.restart()
         }
       }

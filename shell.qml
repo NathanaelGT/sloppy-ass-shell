@@ -80,6 +80,10 @@ ShellRoot {
       return LockState.sessionLocked
     }
 
+    function wakeScreen(): void {
+      LockState.wakeScreen()
+    }
+
     function launcher(): void {
       Panels.toggle("launcher", Hypr.focusedScreenName)
     }
