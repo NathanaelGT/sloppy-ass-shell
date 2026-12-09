@@ -106,11 +106,12 @@ PanelWindow {
 
   property bool open: false
   property string windowAtOpen: ""
+  property string workspaceAtOpen: ""
   property bool exitCloseArmed: false
   property bool cardHovered: false
   property bool popupOpen: false
-  readonly property bool exitCloseActive: open && dismissOnBackdrop && !exclusiveFocus
-  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || (root.scrollDriver ? root.scrollDriver.dragActive : false) || ((root.typingActive || root.exclusiveFocus) && root.ownerFocused)
+  readonly property bool exitCloseActive: open && dismissOnBackdrop
+  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
 
   color: "transparent"
   visible: requested || closeDelay.running
@@ -312,6 +313,7 @@ PanelWindow {
     }
     if (root.open) {
       root.windowAtOpen = Hypr.activeWindowAddress
+      root.workspaceAtOpen = Hypr.focusedWorkspaceName
     }
     if (!root.open) {
       root.exitCloseArmed = false
@@ -337,6 +339,16 @@ PanelWindow {
         return
       }
       if (Hypr.activeWindowAddress === root.windowAtOpen) {
+        return
+      }
+      Panels.close()
+    }
+
+    function onFocusedWorkspaceNameChanged() {
+      if (!root.open || !root.dismissOnBackdrop) {
+        return
+      }
+      if (Hypr.focusedWorkspaceName === root.workspaceAtOpen) {
         return
       }
       Panels.close()

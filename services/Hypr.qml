@@ -11,6 +11,7 @@ Singleton {
   readonly property var monitor: Hyprland.focusedMonitor
   readonly property string focusedScreenName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
   readonly property string activeWindowAddress: Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""
+  readonly property string focusedWorkspaceName: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.name : ""
 
   property var fullscreenMap: ({})
   property var tilelessMap: ({})
