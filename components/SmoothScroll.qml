@@ -18,6 +18,10 @@ Item {
   property real jumpFraction: 0
   property bool jumpArmed: false
   property real lastFraction: 0
+  property var snapStops: []
+  property real snapSlack: 0
+  property int snapRows: 2
+  property real pendingRows: 0
 
   readonly property real maxScroll: target ? Math.max(0, target.contentHeight - target.height) : 0
   readonly property real visibleFrac: target && target.contentHeight > 0 ? Math.min(1, target.height / target.contentHeight) : 1
@@ -27,6 +31,52 @@ Item {
   readonly property real thumbHeight: Math.max(Math.round(28 * Theme.scale), root.height * root.visibleFrac)
   readonly property real thumbTravel: Math.max(0, root.height - root.thumbHeight)
   readonly property real thumbY: root.thumbTravel * root.scrollFraction
+  readonly property var restStops: {
+    const out = []
+    for (let i = 0; i < root.snapStops.length; i++) {
+      if (root.snapStops[i] <= root.maxScroll + 0.5) {
+        out.push(root.snapStops[i])
+      }
+    }
+    if (out.length > 0 && out[out.length - 1] < root.maxScroll - root.snapSlack - 0.5) {
+      out.push(root.maxScroll)
+    }
+    return out
+  }
+
+  function snapping() {
+    return root.restStops.length > 0
+  }
+
+  function stopIndex(y) {
+    const stops = root.restStops
+    let best = 0
+    for (let i = 1; i < stops.length; i++) {
+      if (Math.abs(stops[i] - y) < Math.abs(stops[best] - y)) {
+        best = i
+      }
+    }
+    return best
+  }
+
+  function nearestStop(y) {
+    return root.restStops[root.stopIndex(y)]
+  }
+
+  function settleToStop() {
+    const t = root.target
+    if (!t || !root.snapping() || stepAnim.running || glideAnim.running) {
+      return
+    }
+    const at = root.nearestStop(Math.max(0, Math.min(root.maxScroll, t.contentY)))
+    if (Math.abs(at - t.contentY) < 0.5) {
+      return
+    }
+    reboundAnim.stop()
+    root.animTarget = at
+    stepAnim.to = at
+    stepAnim.restart()
+  }
 
   function bump() {
     root.hintOpacity = 1
@@ -149,12 +199,13 @@ Item {
     const t = root.target
     if (!t || root.maxScroll <= 0 || root.vel < Theme.scrollGlideMinVelocity) {
       root.vel = 0
+      root.settleToStop()
       return
     }
     const base = stepAnim.running ? root.animTarget : t.contentY
     const cap = t.height * Theme.scrollGlideMaxFrac
     const extra = Math.max(-cap, Math.min(cap, root.vel * root.glideDir * Theme.scrollGlideTauMs))
-    const want = root.overClamp(base + extra, base)
+    const want = root.snapping() ? root.nearestStop(base + extra) : root.overClamp(base + extra, base)
     root.vel = 0
     if (Math.abs(want - base) < 1) {
       return
@@ -176,6 +227,9 @@ Item {
     jumpAnim.stop()
     const stepPx = -delta * root.step * Theme.scrollMultiplier / 120
     root.pendingPx += stepPx
+    if (root.snapping()) {
+      root.pendingRows += -delta * root.snapRows / 120
+    }
     root.trackVelocity(stepPx)
     root.syncStep()
   }
@@ -183,6 +237,23 @@ Item {
   function syncStep() {
     const t = root.target
     const base = stepAnim.running ? root.animTarget : t.contentY
+    if (root.snapping()) {
+      root.pendingPx = 0
+      const rows = root.pendingRows < 0 ? Math.ceil(root.pendingRows) : Math.floor(root.pendingRows)
+      root.pendingRows -= rows
+      const stops = root.restStops
+      const at = stops[Math.max(0, Math.min(stops.length - 1, root.stopIndex(base) + rows))]
+      if (rows === 0 || at === base) {
+        return
+      }
+      reboundAnim.stop()
+      glideAnim.stop()
+      stepAnim.stop()
+      root.animTarget = at
+      stepAnim.to = at
+      stepAnim.restart()
+      return
+    }
     const want = root.overClamp(base + root.pendingPx, base)
     root.pendingPx = 0
     if (want === base) {
@@ -201,6 +272,7 @@ Item {
 
   function snap() {
     root.pendingPx = 0
+    root.pendingRows = 0
     root.vel = 0
     root.lastWheelMs = 0
     root.jumpArmed = false

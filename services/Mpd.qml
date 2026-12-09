@@ -744,6 +744,9 @@ Singleton {
   }
 
   function playTracks(uris, source, startUri, screen) {
+    if (uris.length === 0) {
+      return
+    }
     root.armMerge(screen)
     root.playSource = source
     root.saveState()
@@ -752,23 +755,28 @@ Singleton {
     for (let i = 0; i < uris.length; i++) {
       root.send("add \"" + root.esc(uris[i]) + "\"", null)
     }
-    if (startUri !== undefined && startUri !== null && startUri.length > 0) {
-      root.send("playlistinfo", l => {
-        const songs = root.parseSongs(l)
-        let pos = 0
-        for (let i = 0; i < songs.length; i++) {
-          if (songs[i].file === startUri) {
-            pos = i
-            break
-          }
+    root.playQueuedUri(startUri)
+  }
+
+  function playQueuedUri(uri) {
+    root.send("playlistinfo", l => {
+      const songs = root.parseSongs(l)
+      let pos = 0
+      for (let i = 0; i < songs.length; i++) {
+        if (songs[i].file === uri) {
+          pos = i
+          break
         }
-        root.send("play " + pos, null)
-        root.syncAll()
+      }
+      root.send("play " + pos, null)
+      root.syncPlayer()
+      root.send("playlistinfo", l => {
+        root.applyQueue(root.parseSongs(l))
+        if (root.weightedRandom) {
+          root.reorderRemaining()
+        }
       })
-    } else {
-      root.send("play", null)
-      root.syncAll()
-    }
+    })
   }
 
   function playPinned(startUri, screen) {
@@ -802,18 +810,7 @@ Singleton {
     root.beginClear()
     root.send("clear", null)
     root.send("add \"" + root.esc(dir) + "\"", null)
-    root.send("playlistinfo", l => {
-      const songs = root.parseSongs(l)
-      let pos = 0
-      for (let i = 0; i < songs.length; i++) {
-        if (songs[i].file === uri) {
-          pos = i
-          break
-        }
-      }
-      root.send("play " + pos, null)
-      root.syncAll()
-    })
+    root.playQueuedUri(uri)
   }
 
   function addTrack(uri) {
@@ -858,9 +855,6 @@ Singleton {
     }
     if (root.weightedRandom || root.random) {
       root.extendQueueRandom()
-    } else {
-      root.send("play 0", null)
-      root.syncAll()
     }
   }
 
@@ -869,7 +863,7 @@ Singleton {
       const songs = root.parseSongs(l)
       const files = []
       for (let i = 0; i < songs.length; i++) {
-        if (songs[i].file) {
+        if (songs[i].file && root.inPlaySource(songs[i].file)) {
           files.push(songs[i].file)
         }
       }
@@ -897,6 +891,20 @@ Singleton {
       }
       root.syncAll()
     })
+  }
+
+  function inPlaySource(file) {
+    const source = root.playSource
+    if (source === "pinned") {
+      return !!root.pinned[file]
+    }
+    if (source === "favorites") {
+      return !!root.favorites[file]
+    }
+    if (source === "" || source === "all" || source === root.musicDir) {
+      return true
+    }
+    return file.indexOf(source + "/") === 0
   }
 
   function lsdir(dir, cb) {

@@ -102,6 +102,19 @@ PanelBase {
     }
     return s(44) + s(4)
   }
+  readonly property var queueStops: {
+    const out = []
+    let y = 0
+    for (let i = 0; i < queueModel.count; i++) {
+      const h = root.queueRowHeight(i)
+      if (h > 0) {
+        out.push(y)
+        y += h
+      }
+    }
+    return out
+  }
+
   function hairline() {
     return Math.max(1, Math.round(Theme.scale))
   }
@@ -136,7 +149,7 @@ PanelBase {
   }
 
   function wheelVolume(delta) {
-    Mpd.setVolume(Mpd.displayVolume + (delta > 0 ? 2 : -2))
+    Mpd.setVolume(Mpd.displayVolume + (delta > 0 ? 1 : -1))
   }
 
   function switchTab(i) {
@@ -399,6 +412,8 @@ PanelBase {
     return folder && folder.entries ? folder.entries : []
   }
 
+  readonly property bool listingPending: !root.inCollection && !Mpd.folders[root.browsePath]
+
   readonly property var currentDirEntries: root.inCollection ? [] : root.dirEntries(root.browsePath)
 
   readonly property var collectionEntries: root.inCollection ? Mpd.collectionEntries(root.browsePath === "pinned" ? Mpd.pinned : Mpd.favorites) : []
@@ -430,6 +445,16 @@ PanelBase {
       return root.collectionEntries
     }
     return root.currentDirEntries.filter(e => e.type === "file")
+  }
+
+  readonly property var folderStops: {
+    const out = []
+    let y = 0
+    for (let i = 0; i < root.folderListRows.length; i++) {
+      out.push(y)
+      y += (root.folderListRows[i].kind === "file" ? s(44) : s(31)) + s(4)
+    }
+    return out
   }
 
   readonly property var folderListRows: {
@@ -1176,7 +1201,7 @@ PanelBase {
     easing.type: Easing.OutCubic
   }
 
-  Keys.onPressed: event => {
+  onKeyPressed: event => {
     if (event.key === Qt.Key_Space) {
       Mpd.toggle(root.screenId)
       event.accepted = true
@@ -1187,13 +1212,13 @@ PanelBase {
       Mpd.seek(Mpd.elapsed + 5)
       event.accepted = true
     } else if (event.key === Qt.Key_Up) {
-      Mpd.setVolume(Mpd.displayVolume + 2)
+      Mpd.setVolume(Mpd.displayVolume + 1)
       event.accepted = true
     } else if (event.key === Qt.Key_Down) {
-      Mpd.setVolume(Mpd.displayVolume - 2)
+      Mpd.setVolume(Mpd.displayVolume - 1)
       event.accepted = true
     } else if (event.key === Qt.Key_Escape) {
-      Panels.closePanel("music")
+      root.closeRoute()
       event.accepted = true
     }
   }
@@ -1558,10 +1583,6 @@ PanelBase {
       MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
-        onClicked: mouse => {
-          root.previewSeek(mouse.x / seekTrack.width)
-          root.commitSeek()
-        }
         onPositionChanged: mouse => {
           if (pressed) {
             root.previewSeek(mouse.x / seekTrack.width)
@@ -1984,7 +2005,7 @@ PanelBase {
         onTextChanged: root.searchText = text
         Keys.onEscapePressed: event => {
           text = ""
-          focus = false
+          root.focusKeyCatcher()
           event.accepted = true
         }
 
@@ -2011,7 +2032,7 @@ PanelBase {
   Item {
     id: contentArea
     width: parent.width
-    height: s(253)
+    height: s(284)
     implicitHeight: height
     clip: true
 
@@ -2033,7 +2054,7 @@ PanelBase {
         id: headArea
 
         width: parent.width
-        spacing: s(4)
+        spacing: 0
 
         Row {
           id: listHead
@@ -2136,7 +2157,7 @@ PanelBase {
           id: listMeta
 
           width: foldersPage.width
-          height: visible ? s(16) : 0
+          height: visible ? s(12) : 0
           visible: text.length > 0
           text: root.metaText()
           leftPadding: s(12)
@@ -2159,6 +2180,13 @@ PanelBase {
         spacing: s(4)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+        layer.enabled: true
+        layer.effect: MultiEffect {
+          maskEnabled: true
+          maskSource: foldersMask
+          maskSpreadAtMin: 1.0
+          maskThresholdMin: 0.5
+        }
 
         delegate: DelegateChooser {
           role: "kind"
@@ -2366,7 +2394,7 @@ PanelBase {
         width: foldersPage.width
         height: visible ? s(24) : 0
         visible: root.searchPending || (root.collectionRows.length === 0 && root.folderRows.length === 0 && root.trackRows.length === 0)
-        text: root.searchPending ? "Searching…" : (root.searching ? "No matches" : "Empty folder")
+        text: root.searchPending ? "Searching…" : (root.searching ? "No matches" : (root.listingPending ? "Loading…" : "Empty folder"))
         horizontalAlignment: Text.AlignHCenter
         color: Theme.subtext
         font.family: Theme.fontFamily
@@ -2376,10 +2404,22 @@ PanelBase {
         anchors.topMargin: s(10)
       }
 
+      Rectangle {
+        id: foldersMask
+
+        anchors.fill: foldersList
+        visible: false
+        radius: s(8)
+        color: "white"
+        antialiasing: true
+        layer.enabled: true
+      }
+
       SmoothScroll {
         id: foldersScroll
 
         target: foldersList
+        snapStops: root.folderStops
         anchors.fill: foldersList
       }
 
@@ -2428,6 +2468,13 @@ PanelBase {
         interactive: true
         focus: false
         clip: true
+        layer.enabled: true
+        layer.effect: MultiEffect {
+          maskEnabled: true
+          maskSource: queueMask
+          maskSpreadAtMin: 1.0
+          maskThresholdMin: 0.5
+        }
         model: queueModel
         spacing: 0
         cacheBuffer: s(200)
@@ -2640,7 +2687,7 @@ PanelBase {
               }
               onReleased: queueRow.gestureRelease()
               onCanceled: queueRow.gestureCancel()
-              onClicked: {
+              onDoubleClicked: {
                 if (queueRow.wasGesture || queueRow.revealed) {
                   return
                 }
@@ -2795,10 +2842,23 @@ PanelBase {
         anchors.horizontalCenter: parent.horizontalCenter
       }
 
+      Rectangle {
+        id: queueMask
+
+        anchors.fill: queueList
+        visible: false
+        radius: s(8)
+        color: "white"
+        antialiasing: true
+        layer.enabled: true
+      }
+
       SmoothScroll {
         id: queueScroll
 
         target: queueList
+        snapStops: root.queueStops
+        snapSlack: s(4)
         anchors.fill: queueList
       }
 
