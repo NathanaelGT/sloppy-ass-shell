@@ -198,6 +198,8 @@ source the drag started from. The Explorer closes
 on every drag end, drop or cancel (Qt Quick reports `IgnoreAction` for both),
 so assert `explorerState.open:false` and `dragActive:false` afterwards rather
 than expecting a success signal; a release back inside the card also closes.
+A lost button release is recovered by the next key (`test explorerKey` clears
+`dragActive` and closes) or by any close of the panel, which also clears it.
 
 ## Dashboard
 

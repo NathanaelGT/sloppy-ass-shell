@@ -1959,6 +1959,10 @@ PanelBase {
   }
 
   function handleKey(text, ctrl, key) {
+    if (root.dragActive) {
+      root.endDrag()
+      return true
+    }
     if (root.actionOpen) {
       return root.handleActionKey(text, key)
     }
@@ -2283,6 +2287,8 @@ PanelBase {
 
   onOpenChanged: {
     if (!root.open) {
+      root.dragActive = false
+      root.dragPath = ""
       root.invalidatePreview()
       root.stopImageConvert()
     }
