@@ -40,6 +40,7 @@ PanelBase {
   property string previewMime: ""
   property int previewLineCount: 0
   property string previewError: ""
+  property string previewReason: ""
   property string previewText: ""
   property var previewMeta: ({})
   property string previewImagePath: ""
@@ -70,6 +71,7 @@ PanelBase {
   property bool parseDenied: false
   property int parseReadMs: 0
   property var userNames: ({})
+  property int selfUid: -1
   property bool searchOpen: false
   property string searchDraft: ""
   property string searchCommitted: ""
@@ -127,18 +129,29 @@ PanelBase {
         const t3 = t2 < 0 ? -1 : text.indexOf("\t", t2 + 1)
         const t4 = t3 < 0 ? -1 : text.indexOf("\t", t3 + 1)
         const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
-        if (t5 >= 0 && t5 < end) {
-          const name = text.slice(t5 + 1, end)
+        const t6 = t5 < 0 ? -1 : text.indexOf("\t", t5 + 1)
+        const t7 = t6 < 0 ? -1 : text.indexOf("\t", t6 + 1)
+        if (t7 >= 0 && t7 < end) {
+          const name = text.slice(t7 + 1, end)
           const type = text.slice(pos, t1)
-          const isDir = type === "d"
+          const linkTarget = text.slice(t2 + 1, t3)
+          const targetType = text.slice(t1 + 1, t2)
+          const isLink = type === "l"
+          const isDir = isLink ? targetType === "d" : type === "d"
+          const uid = parseInt(text.slice(t6 + 1, t7))
           entries.push({
             name: name,
             key: root.sortKey(name, isDir),
             isDir: isDir,
-            size: parseInt(text.slice(t1 + 1, t2)),
-            mtime: parseFloat(text.slice(t2 + 1, t3)),
-            mode: text.slice(t3 + 1, t4),
-            owner: root.ownerName(text.slice(t4 + 1, t5))
+            isLink: isLink,
+            broken: isLink && (targetType === "N" || targetType === "L"),
+            targetType: targetType,
+            linkTarget: linkTarget,
+            uid: uid,
+            size: parseInt(text.slice(t3 + 1, t4)),
+            mtime: parseFloat(text.slice(t4 + 1, t5)),
+            mode: text.slice(t5 + 1, t6),
+            owner: root.ownerName(uid)
           })
         }
       }
@@ -167,7 +180,7 @@ PanelBase {
   }
 
   function findCommand(path) {
-    return ["find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%s\t%T@\t%m\t%U\t%f\n"]
+    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%f\n"]
   }
 
   function ownerName(uid) {
@@ -184,6 +197,44 @@ PanelBase {
       }
     }
     root.userNames = names
+  }
+
+  function parseSelfStatus(text) {
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf("Uid:") === 0) {
+        const parts = lines[i].split(/\s+/)
+        if (parts.length >= 3) {
+          root.selfUid = parseInt(parts[2])
+        }
+        return
+      }
+    }
+  }
+
+  function isEntryReadable(entry) {
+    if (!entry || !entry.isDir || root.selfUid === 0 || root.selfUid < 0) {
+      return true
+    }
+    const perm = parseInt(entry.mode, 8)
+    if (isNaN(perm)) {
+      return true
+    }
+    const bits = entry.uid === root.selfUid ? (perm >> 6) & 7 : perm & 7
+    return (bits & 5) === 5
+  }
+
+  function entryColor(entry) {
+    if (!entry) {
+      return Theme.text
+    }
+    if (entry.broken) {
+      return Theme.red
+    }
+    if (!root.isEntryReadable(entry)) {
+      return Theme.overlay
+    }
+    return entry.isDir ? Theme.primary : Theme.text
   }
 
   function parentOf(path) {
@@ -372,6 +423,7 @@ PanelBase {
     root.previewMime = ""
     root.previewLineCount = 0
     root.previewError = ""
+    root.previewReason = ""
     root.previewText = ""
     root.previewMeta = ({})
     root.previewImagePath = ""
@@ -403,6 +455,41 @@ PanelBase {
     previewTimer.restart()
   }
 
+  function markPreviewDenied() {
+    const entry = root.selectedEntry()
+    if (!entry) {
+      return
+    }
+    root.previewKind = "dir"
+    root.previewTarget = root.childPath(root.currentPath, entry.name)
+    root.previewPath = root.previewTarget
+    root.previewEntries = []
+    root.previewAll = []
+    root.previewError = "Permission denied"
+    root.previewReason = "permission-denied"
+  }
+
+  function markPreviewBroken() {
+    const entry = root.selectedEntry()
+    if (!entry) {
+      return
+    }
+    root.previewKind = "meta"
+    root.previewTarget = root.childPath(root.currentPath, entry.name)
+    root.previewMime = ""
+    root.previewMeta = {
+      size: entry.size,
+      mtime: entry.mtime
+    }
+    if (entry.targetType === "L") {
+      root.previewError = "Symlink loop"
+      root.previewReason = "symlink-loop"
+    } else {
+      root.previewError = "Symlink target is missing"
+      root.previewReason = "target-missing"
+    }
+  }
+
   function loadPreview() {
     const entry = root.selectedEntry()
     if (!entry) {
@@ -412,7 +499,15 @@ PanelBase {
     if (path !== root.previewTarget) {
       return
     }
+    if (entry.broken) {
+      root.markPreviewBroken()
+      return
+    }
     if (entry.isDir) {
+      if (!root.isEntryReadable(entry)) {
+        root.markPreviewDenied()
+        return
+      }
       root.loadPreviewDir(path)
       return
     }
@@ -429,6 +524,8 @@ PanelBase {
     if (hit) {
       root.previewAll = hit.entries
       root.previewEntries = root.filterEntries(hit.entries)
+      root.previewError = hit.denied ? "Permission denied" : ""
+      root.previewReason = hit.denied ? "permission-denied" : ""
       return
     }
     root.previewEntries = []
@@ -870,6 +967,10 @@ PanelBase {
       if (path === root.previewPath) {
         root.previewAll = listing.entries
         root.previewEntries = root.filterEntries(listing.entries)
+        if (listing.denied) {
+          root.previewError = "Permission denied"
+          root.previewReason = "permission-denied"
+        }
       }
     }
   }
@@ -998,6 +1099,10 @@ PanelBase {
   function enterSelected() {
     const entry = root.selectedEntry()
     if (!entry || !entry.isDir) {
+      return false
+    }
+    if (!root.isEntryReadable(entry)) {
+      root.markPreviewDenied()
       return false
     }
     root.navigateTo(root.childPath(root.currentPath, entry.name), "")
@@ -1190,8 +1295,14 @@ PanelBase {
       selection: root.selected,
       selectedName: entry ? entry.name : "",
       selectedIsDir: entry ? entry.isDir : false,
+      selectedIsLink: entry ? entry.isLink : false,
+      selectedBroken: entry ? entry.broken : false,
+      selectedUnreadable: entry ? !root.isEntryReadable(entry) : false,
+      selectedLinkTarget: entry ? entry.linkTarget : "",
       count: root.currentEntries.length,
       loading: root.loadingCurrent,
+      slowRead: root.slowRead,
+      spinnerVisible: root.loadingCurrent && root.slowRead,
       denied: root.currentDenied,
       readMs: root.lastReadMs,
       buildMs: root.buildMs,
@@ -1214,6 +1325,7 @@ PanelBase {
       previewMime: root.previewMime,
       previewLineCount: root.previewLineCount,
       previewError: root.previewError,
+      previewReason: root.previewReason,
       previewImageState: root.previewImageState,
       viewportRows: currentColumn.viewportRows,
       firstVisible: currentColumn.firstVisible,
@@ -1457,6 +1569,13 @@ PanelBase {
     onLoaded: root.parsePasswd(text())
   }
 
+  FileView {
+    path: "/proc/self/status"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.parseSelfStatus(text())
+  }
+
   overlayData: Item {
     id: surface
 
@@ -1641,6 +1760,15 @@ PanelBase {
             entries: root.previewEntries
             cursor: -1
             emptyText: ""
+          }
+
+          Text {
+            anchors.centerIn: parent
+            visible: root.previewKind === "dir" && root.previewError.length > 0
+            text: root.previewError
+            color: Theme.red
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSize
           }
 
           Flickable {
@@ -1853,9 +1981,9 @@ PanelBase {
             anchors.right: parent.right
             anchors.rightMargin: Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
-            text: rowItem.entry ? column.rowText(rowItem.entry.name) : ""
+            text: rowItem.entry ? column.rowText(rowItem.entry.name) + (rowItem.entry.isLink ? " →" : "") : ""
             textFormat: column.highlightQuery.length > 0 ? Text.StyledText : Text.PlainText
-            color: rowItem.entry && rowItem.entry.isDir ? Theme.primary : Theme.text
+            color: root.entryColor(rowItem.entry)
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
             elide: Text.ElideRight

@@ -73,7 +73,24 @@ double-click have no driver seam and are audible.
 ## Explorer
 
 Opens at `~/dev`; one `find` pass per directory, sorted in JS, rendered as a
-virtualized visible-row slice. `test explorerState` dumps open/path, selection
+virtualized visible-row slice. Symlinks are followed for classification
+(`find -H` on the starting point, `%Y` for each child's target type), so a
+symlink to a directory counts as a directory; `explorerState` reports the
+selected row's `selectedIsLink`, `selectedBroken`, `selectedUnreadable` and
+`selectedLinkTarget`. Readability comes from the octal mode plus the row's UID
+against the shell's effective UID (`/proc/self/status`): a directory is
+enterable when its owner class (UID match) or other class has `r+x`, and root
+is always readable — group bits and POSIX ACLs are ignored, so a
+group/ACL-readable directory can be dimmed and refused (known limit). `test
+explorerEnter` on a dimmed or broken row returns false without changing `path`
+or `selection`; assert both before and after. The preview reports
+`previewReason` (`permission-denied` for the cheap readability rejection or a
+`find` denial, `target-missing` / `symlink-loop` for a broken link) alongside
+`previewError`. `explorerState` also adds `slowRead`/`spinnerVisible` for the
+current read: the 150 ms timer only marks a read slow, so a fast fixture
+reports `readMs < 150` with both flags false. `/nix/store` (76k entries,
+seconds here) is the slow fixture — capture while `spinnerVisible:true`.
+`test explorerState` dumps open/path, selection
 index and name, entry count, `readMs` for the last read, the parent/preview
 paths and counts, the visible row window and names, the `hidden` flag, the
 `previousPath` slot, `motionPending`, the per-directory `cursorMemory` dump and
