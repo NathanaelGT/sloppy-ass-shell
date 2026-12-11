@@ -1161,6 +1161,50 @@ ShellRoot {
       return panel.testHidden(value)
     }
 
+    function explorerSearch(query: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testSearch(query)
+    }
+
+    function explorerSearchCommit(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testSearchCommit()
+    }
+
+    function explorerSearchCancel(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testSearchCancel()
+    }
+
+    function explorerSearchStep(direction: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testSearchStep(direction)
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"

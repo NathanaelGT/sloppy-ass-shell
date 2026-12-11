@@ -234,6 +234,11 @@ PanelWindow {
     keyCatcher.forceActiveFocus()
   }
 
+  function disarmExitClose() {
+    exitTimer.stop()
+    root.exitCloseArmed = false
+  }
+
   function hitCancelTarget(lx, ly) {
     const target = root.cancelItem
     if (!target) {

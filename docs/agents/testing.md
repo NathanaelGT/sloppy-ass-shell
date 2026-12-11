@@ -91,6 +91,19 @@ are shown on every open; the toggle is never saved). None of them move the
 real cursor or focus; real keys rely on the panel's exclusive keyboard focus
 and wheel scrolling has no separate seam.
 
+Search: `test explorerSearch <query>` opens the inline prompt if needed and
+sets the query through the prompt's `TextInput` (the same path as typing;
+idempotent, empty string clears the draft), `test explorerSearchCommit` /
+`test explorerSearchCancel` mirror Enter / Esc (Enter keeps the jump and the
+query, Esc restores the selection and scroll from before `/` and reactivates
+the previously committed query), and `test explorerSearchStep <n|N>` cycles
+the committed matches with wrap-around (false when no query is committed).
+`test explorerState` adds `searchOpen`, `searchQuery` (draft while open,
+committed afterwards), `searchMatches` (matching row indices) and `searchIndex`
+(its position in `searchMatches`, -1 when none). Matches are highlighted, rows
+are never hidden, and the jump/step is deterministic; real `/`, letters, Esc
+and Enter work because the prompt takes keyboard focus.
+
 ## Dashboard
 
 `test dashState` dumps players (identity/playing), the manual pick

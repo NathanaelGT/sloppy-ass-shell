@@ -16,6 +16,7 @@ PanelBase {
   fixedCardHeight: modelData ? Math.round(modelData.height * 0.6) : 648
   exclusiveFocus: true
   forceKeyboard: root.open
+  typingActive: root.searchOpen
 
   readonly property string homeBase: Quickshell.env("HOME") || ""
   readonly property string homeDir: root.homeBase + "/dev"
@@ -54,6 +55,14 @@ PanelBase {
   property bool parseDenied: false
   property int parseReadMs: 0
   property var userNames: ({})
+  property bool searchOpen: false
+  property string searchDraft: ""
+  property string searchCommitted: ""
+  property var searchMatches: []
+  property int searchIndex: -1
+  property int searchOriginIndex: -1
+  property real searchOriginY: 0
+  readonly property string searchQuery: root.searchOpen ? root.searchDraft : root.searchCommitted
 
   function compareEntries(a, b) {
     if (a.key !== b.key) {
@@ -224,6 +233,7 @@ PanelBase {
     root.cursorMemory = ({})
     root.previousPath = ""
     root.motionPending = false
+    root.clearSearch()
   }
 
   function openAt(path) {
@@ -243,6 +253,7 @@ PanelBase {
       return
     }
     root.rememberCursor()
+    root.clearSearch()
     root.previousPath = root.currentPath
     root.currentPath = path
     root.currentEntries = []
@@ -536,6 +547,7 @@ PanelBase {
     }
     currentColumn.reveal(root.selected)
     parentColumn.reveal(root.parentIndex())
+    root.refreshSearch()
     return true
   }
 
@@ -559,6 +571,165 @@ PanelBase {
     const name = root.baseName(root.currentPath)
     root.navigateTo(root.parentOf(root.currentPath), name)
     return true
+  }
+
+  function hasUpper(text) {
+    for (let i = 0; i < text.length; i++) {
+      if (text.charAt(i) !== text.charAt(i).toLowerCase()) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function computeMatches(query) {
+    const out = []
+    if (query.length === 0) {
+      return out
+    }
+    const sensitive = root.hasUpper(query)
+    const needle = sensitive ? query : query.toLowerCase()
+    for (let i = 0; i < root.currentEntries.length; i++) {
+      const name = root.currentEntries[i].name
+      if ((sensitive ? name : name.toLowerCase()).indexOf(needle) >= 0) {
+        out.push(i)
+      }
+    }
+    return out
+  }
+
+  function applySearchMatch(position) {
+    root.searchIndex = position
+    root.selected = root.searchMatches[position]
+    currentColumn.reveal(root.selected)
+  }
+
+  function restoreSearchOrigin() {
+    root.searchIndex = -1
+    root.selected = root.searchOriginIndex
+    currentColumn.scrollTo(root.searchOriginY)
+  }
+
+  function updateSearch() {
+    root.searchMatches = root.computeMatches(root.searchDraft)
+    if (root.searchDraft.length === 0 || root.searchMatches.length === 0) {
+      root.restoreSearchOrigin()
+      return
+    }
+    let position = 0
+    for (let i = 0; i < root.searchMatches.length; i++) {
+      if (root.searchMatches[i] >= root.searchOriginIndex) {
+        position = i
+        break
+      }
+    }
+    root.applySearchMatch(position)
+  }
+
+  function refreshSearch() {
+    root.searchMatches = root.computeMatches(root.searchCommitted)
+    root.searchIndex = root.searchMatches.indexOf(root.selected)
+  }
+
+  function setSearchDraft(text) {
+    if (!root.searchOpen) {
+      return
+    }
+    root.searchDraft = text
+    root.updateSearch()
+  }
+
+  function beginSearch() {
+    if (root.searchOpen) {
+      return true
+    }
+    root.searchOriginIndex = root.selected
+    root.searchOriginY = currentColumn.contentY
+    root.searchDraft = ""
+    root.searchMatches = []
+    root.searchIndex = -1
+    root.searchOpen = true
+    searchInput.text = ""
+    Qt.callLater(() => searchInput.forceActiveFocus())
+    return true
+  }
+
+  function commitSearch() {
+    if (!root.searchOpen) {
+      return false
+    }
+    const query = root.searchDraft
+    root.searchOpen = false
+    root.searchDraft = ""
+    if (query.length > 0) {
+      root.searchCommitted = query
+    }
+    root.refreshSearch()
+    root.focusKeyCatcher()
+    root.disarmExitClose()
+    return true
+  }
+
+  function cancelSearch() {
+    if (!root.searchOpen) {
+      return false
+    }
+    root.searchOpen = false
+    root.searchDraft = ""
+    root.restoreSearchOrigin()
+    root.refreshSearch()
+    root.focusKeyCatcher()
+    root.disarmExitClose()
+    return true
+  }
+
+  function stepSearch(direction) {
+    if (root.searchOpen || root.searchCommitted.length === 0) {
+      return false
+    }
+    const matches = root.computeMatches(root.searchCommitted)
+    root.searchMatches = matches
+    if (matches.length === 0) {
+      root.searchIndex = -1
+      return false
+    }
+    const count = matches.length
+    let position = matches.indexOf(root.selected)
+    if (position >= 0) {
+      position = (position + direction + count) % count
+    } else if (direction > 0) {
+      position = 0
+      for (let i = 0; i < count; i++) {
+        if (matches[i] > root.selected) {
+          position = i
+          break
+        }
+      }
+    } else {
+      position = count - 1
+      for (let i = count - 1; i >= 0; i--) {
+        if (matches[i] < root.selected) {
+          position = i
+          break
+        }
+      }
+    }
+    root.applySearchMatch(position)
+    return true
+  }
+
+  function clearSearch() {
+    if (root.searchOpen) {
+      root.focusKeyCatcher()
+      root.disarmExitClose()
+    }
+    root.searchOpen = false
+    root.searchDraft = ""
+    root.searchCommitted = ""
+    root.searchMatches = []
+    root.searchIndex = -1
+    root.searchOriginIndex = -1
+    root.searchOriginY = 0
   }
 
   function visibleNames() {
@@ -588,6 +759,10 @@ PanelBase {
       hidden: root.showHidden,
       previousPath: root.previousPath,
       motionPending: root.motionPending,
+      searchOpen: root.searchOpen,
+      searchQuery: root.searchQuery,
+      searchMatches: root.searchMatches,
+      searchIndex: root.searchIndex,
       cursorMemory: root.cursorMemory,
       parentPath: root.parentOf(root.currentPath),
       parentSelection: root.parentIndex(),
@@ -659,6 +834,29 @@ PanelBase {
     return root.showHidden
   }
 
+  function testSearch(query) {
+    if (!root.searchOpen) {
+      root.beginSearch()
+    }
+    searchInput.text = query
+    return true
+  }
+
+  function testSearchCommit() {
+    return root.commitSearch()
+  }
+
+  function testSearchCancel() {
+    return root.cancelSearch()
+  }
+
+  function testSearchStep(direction) {
+    if (direction !== "n" && direction !== "N") {
+      return false
+    }
+    return root.stepSearch(direction === "N" ? -1 : 1)
+  }
+
   onOpened: {
     root.reset()
     root.openAt(root.homeDir)
@@ -694,6 +892,16 @@ PanelBase {
       root.goPrevious()
     } else if (text === ".") {
       root.toggleHidden()
+    } else if (text === "/") {
+      root.beginSearch()
+    } else if (text === "n") {
+      if (!root.stepSearch(1)) {
+        return
+      }
+    } else if (text === "N") {
+      if (!root.stepSearch(-1)) {
+        return
+      }
     } else if (text === "q") {
       Panels.close()
     } else {
@@ -765,7 +973,7 @@ PanelBase {
       id: pathText
 
       anchors.left: parent.left
-      anchors.right: readSpinner.left
+      anchors.right: searchBox.left
       anchors.top: parent.top
       anchors.leftMargin: root.contentPad
       anchors.rightMargin: Theme.gap
@@ -778,6 +986,78 @@ PanelBase {
       font.weight: Font.Medium
       elide: Text.ElideMiddle
       verticalAlignment: Text.AlignVCenter
+    }
+
+    Rectangle {
+      id: searchBox
+
+      anchors.right: readSpinner.left
+      anchors.rightMargin: Theme.gap
+      anchors.verticalCenter: pathText.verticalCenter
+      width: root.searchOpen ? Math.round(240 * Theme.scale) : 0
+      height: Math.round(22 * Theme.scale)
+      radius: height / 2
+      color: Theme.surface
+      visible: root.searchOpen
+      border.width: searchInput.activeFocus ? Math.round(1 * Theme.scale) : 0
+      border.color: Theme.primary
+
+      Text {
+        id: searchSlash
+
+        anchors.left: parent.left
+        anchors.leftMargin: Math.round(8 * Theme.scale)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "/"
+        color: Theme.primary
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSizeSmall
+        font.weight: Font.Medium
+      }
+
+      TextInput {
+        id: searchInput
+
+        anchors.left: searchSlash.right
+        anchors.leftMargin: Math.round(5 * Theme.scale)
+        anchors.right: parent.right
+        anchors.rightMargin: Math.round(8 * Theme.scale)
+        anchors.verticalCenter: parent.verticalCenter
+        color: Theme.text
+        selectionColor: Theme.primary
+        selectedTextColor: Theme.onAccent
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSizeSmall
+        clip: true
+        verticalAlignment: TextInput.AlignVCenter
+        onTextChanged: root.setSearchDraft(text)
+        onAccepted: root.commitSearch()
+        Keys.onEscapePressed: event => {
+          root.cancelSearch()
+          event.accepted = true
+        }
+
+        cursorDelegate: Rectangle {
+          width: Math.max(1, Math.round(Theme.scale))
+          color: Theme.primary
+        }
+
+        Text {
+          anchors.fill: parent
+          visible: searchInput.text.length === 0
+          text: "Search"
+          color: Theme.overlay
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSizeSmall
+          verticalAlignment: TextInput.AlignVCenter
+        }
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.IBeamCursor
+        onClicked: searchInput.forceActiveFocus()
+      }
     }
 
     Spinner {
@@ -834,6 +1114,7 @@ PanelBase {
           entries: root.currentEntries
           cursor: root.selected
           clickable: true
+          highlightQuery: root.searchQuery
           emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
           onRowClicked: index => {
             root.selected = index
@@ -871,6 +1152,7 @@ PanelBase {
     property int cursor: -1
     property bool clickable: false
     property string emptyText: ""
+    property string highlightQuery: ""
     signal rowClicked(int index)
     signal rowActivated(int index)
 
@@ -900,6 +1182,29 @@ PanelBase {
 
     function scrollToEnd() {
       view.contentY = Math.max(0, view.contentHeight - view.height)
+    }
+
+    function escapeHtml(text) {
+      return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    function rowText(name) {
+      if (column.highlightQuery.length === 0 || name.length === 0) {
+        return column.escapeHtml(name)
+      }
+      const sensitive = root.hasUpper(column.highlightQuery)
+      const needle = sensitive ? column.highlightQuery : column.highlightQuery.toLowerCase()
+      const hay = sensitive ? name : name.toLowerCase()
+      let out = ""
+      let position = 0
+      let hit = hay.indexOf(needle)
+      while (hit >= 0) {
+        out += column.escapeHtml(name.slice(position, hit))
+        out += "<b><font color=\"" + Theme.yellow + "\">" + column.escapeHtml(name.slice(hit, hit + needle.length)) + "</font></b>"
+        position = hit + needle.length
+        hit = hay.indexOf(needle, position)
+      }
+      return out + column.escapeHtml(name.slice(position))
     }
 
     clip: true
@@ -942,7 +1247,8 @@ PanelBase {
             anchors.right: parent.right
             anchors.rightMargin: Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
-            text: rowItem.entry ? rowItem.entry.name : ""
+            text: rowItem.entry ? column.rowText(rowItem.entry.name) : ""
+            textFormat: column.highlightQuery.length > 0 ? Text.StyledText : Text.PlainText
             color: rowItem.entry && rowItem.entry.isDir ? Theme.primary : Theme.text
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
