@@ -78,10 +78,18 @@ index and name, entry count, `readMs` for the last read, the parent/preview
 paths and counts, the visible row window and names, the `hidden` flag, the
 `previousPath` slot, `motionPending`, the per-directory `cursorMemory` dump and
 `viewportRows`; `test explorerMove <delta>` moves the cursor, `test
-explorerEnter` / `test explorerLeave` mirror `l` / `h` (poll `explorerState`
-until `loading:false` afterwards), `test explorerScrollEnd` jumps the current
-column to its last rows, and `test explorerNavigate <path>` loads any absolute
-directory (testing `~/dev` is the open default). Multi-key and modifier
+explorerSelect <name>` selects a row by name (idempotent, for ending a
+fast-move test on a known row), `test explorerEnter` / `test explorerLeave`
+mirror `l` / `h` (poll `explorerState` until `loading:false` afterwards), `test
+explorerScrollEnd` jumps the current column to its last rows, and `test
+explorerNavigate <path>` loads any absolute directory (testing `~/dev` is the
+open default). `explorerState` also reports the preview: `previewKind`
+(`dir`/`text`/`image`/`meta`), `previewTarget` (the selected path the preview
+belongs to), `previewMime`, `previewLineCount`, `previewError` and
+`previewImageState`, plus the directory preview's `previewPath`/`previewCount`.
+An image Qt cannot decode reports `previewImageState:"error"` and falls back
+to the metadata view with `previewError` set (webp in this build).
+Multi-key and modifier
 motions have seams: `test explorerMotion <gg|G|halfDown|halfUp>` mirrors
 `gg`, `G` and `Ctrl-d`/`Ctrl-u` (half a viewport, cursor kept visible), `test
 explorerHome` mirrors `~`, `test explorerBack` mirrors `-` (one step back to

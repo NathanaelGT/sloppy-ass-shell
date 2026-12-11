@@ -35,6 +35,21 @@ PanelBase {
   property var currentAll: []
   property var parentAll: []
   property var previewAll: []
+  property string previewKind: ""
+  property string previewTarget: ""
+  property string previewMime: ""
+  property int previewLineCount: 0
+  property string previewError: ""
+  property string previewText: ""
+  property var previewMeta: ({})
+  property string previewImagePath: ""
+  property string previewImageState: ""
+  property int previewGeneration: 0
+  property var previewQueued: null
+  property var previewJob: null
+  property bool previewBusy: false
+  readonly property int previewMaxBytes: 1048576
+  readonly property var ansiPalette: ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#cba6f7", "#94e2d5", "#bac2de", "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#cba6f7", "#94e2d5", "#a6adc8"]
   property string pendingSelectName: ""
   property bool showHidden: true
   property var cursorMemory: ({})
@@ -219,11 +234,9 @@ PanelBase {
     root.readQueue = []
     root.currentEntries = []
     root.parentEntries = []
-    root.previewEntries = []
     root.currentAll = []
     root.parentAll = []
-    root.previewAll = []
-    root.previewPath = ""
+    root.invalidatePreview()
     root.currentPath = ""
     root.selected = -1
     root.loadingCurrent = false
@@ -240,8 +253,7 @@ PanelBase {
     root.currentPath = path
     root.currentEntries = []
     root.parentEntries = []
-    root.previewEntries = []
-    root.previewPath = ""
+    root.invalidatePreview()
     root.selected = -1
     root.currentDenied = false
     root.loadCurrent("")
@@ -262,9 +274,7 @@ PanelBase {
     root.parentEntries = []
     root.parentAll = []
     root.selected = -1
-    root.previewEntries = []
-    root.previewAll = []
-    root.previewPath = ""
+    root.invalidatePreview()
     root.motionPending = false
     root.loadCurrent(selectName)
     root.loadParent()
@@ -356,24 +366,65 @@ PanelBase {
     root.enqueueRead(path, "parent")
   }
 
-  function schedulePreview() {
+  function resetPreview() {
+    root.previewKind = ""
+    root.previewTarget = ""
+    root.previewMime = ""
+    root.previewLineCount = 0
+    root.previewError = ""
+    root.previewText = ""
+    root.previewMeta = ({})
+    root.previewImagePath = ""
+    root.previewImageState = ""
     root.previewEntries = []
     root.previewAll = []
     root.previewPath = ""
+  }
+
+  function invalidatePreview() {
+    root.previewGeneration += 1
+    root.previewQueued = null
+    previewTimer.stop()
+    root.resetPreview()
+  }
+
+  function schedulePreview() {
+    root.invalidatePreview()
     const entry = root.selectedEntry()
-    if (!entry || !entry.isDir) {
-      previewTimer.stop()
+    if (!entry) {
       return
     }
-    root.previewPath = root.childPath(root.currentPath, entry.name)
+    const path = root.childPath(root.currentPath, entry.name)
+    root.previewTarget = path
+    if (entry.isDir) {
+      root.previewKind = "dir"
+      root.previewPath = path
+    }
     previewTimer.restart()
   }
 
   function loadPreview() {
-    const path = root.previewPath
-    if (path.length === 0) {
+    const entry = root.selectedEntry()
+    if (!entry) {
       return
     }
+    const path = root.childPath(root.currentPath, entry.name)
+    if (path !== root.previewTarget) {
+      return
+    }
+    if (entry.isDir) {
+      root.loadPreviewDir(path)
+      return
+    }
+    root.previewQueued = {
+      path: path,
+      gen: root.previewGeneration,
+      entry: entry
+    }
+    root.pumpPreview()
+  }
+
+  function loadPreviewDir(path) {
     const hit = root.cache[path]
     if (hit) {
       root.previewAll = hit.entries
@@ -383,6 +434,395 @@ PanelBase {
     root.previewEntries = []
     root.previewAll = []
     root.enqueueRead(path, "preview")
+  }
+
+  function mimeCommand(path) {
+    const script = "if command -v file >/dev/null 2>&1; then exec file -b --mime-type -- \"$1\"; else exec xdg-mime query filetype \"$1\"; fi"
+    return ["sh", "-c", script, "sh", path]
+  }
+
+  function pumpPreview() {
+    if (root.previewBusy) {
+      return
+    }
+    const job = root.previewQueued
+    root.previewQueued = null
+    if (!job) {
+      return
+    }
+    if (job.gen !== root.previewGeneration || job.path !== root.previewTarget) {
+      root.pumpPreview()
+      return
+    }
+    root.previewBusy = true
+    root.previewJob = job
+    mimeProc.job = job
+    mimeProc.command = root.mimeCommand(job.path)
+    mimeProc.running = true
+  }
+
+  function finishMime(code, text) {
+    const job = root.previewJob
+    root.previewBusy = false
+    root.previewJob = null
+    mimeProc.job = null
+    if (job && job.gen === root.previewGeneration && job.path === root.previewTarget) {
+      const mime = text.trim().split("\n")[0]
+      root.previewMime = mime.length > 0 ? mime : "application/octet-stream"
+      root.previewMeta = {
+        size: job.entry.size,
+        mtime: job.entry.mtime
+      }
+      if (job.entry.size > root.previewMaxBytes) {
+        root.applyMeta(job, "")
+      } else if (root.isImageName(job.entry.name) && root.previewMime.indexOf("image/") === 0) {
+        const source = "file://" + job.path
+        if (previewImage.source === source && previewImage.status === Image.Error) {
+          root.previewImageState = "error"
+          root.applyMeta(job, "Cannot render this image")
+        } else {
+          root.previewKind = "image"
+          root.previewImagePath = job.path
+          root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
+        }
+      } else if (code === 0 && root.isTextMime(root.previewMime)) {
+        root.startText(job)
+        return
+      } else {
+        root.applyMeta(job, code === 0 ? "" : "Cannot read file type")
+      }
+    }
+    root.pumpPreview()
+  }
+
+  function startText(job) {
+    root.previewBusy = true
+    root.previewJob = job
+    batProc.job = job
+    batProc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
+    batProc.running = true
+  }
+
+  function finishText(code, text) {
+    const job = root.previewJob
+    root.previewBusy = false
+    root.previewJob = null
+    batProc.job = null
+    if (job && job.gen === root.previewGeneration && job.path === root.previewTarget) {
+      if (code === 0) {
+        root.previewKind = "text"
+        root.previewLineCount = root.countLines(text)
+        root.previewText = root.ansiToRich(text)
+      } else {
+        root.applyMeta(job, "Preview failed")
+      }
+    }
+    root.pumpPreview()
+  }
+
+  function applyMeta(job, error) {
+    root.previewKind = "meta"
+    root.previewMeta = {
+      size: job.entry.size,
+      mtime: job.entry.mtime
+    }
+    root.previewError = error
+  }
+
+  function failImage(path) {
+    if (root.previewKind !== "image" || path !== root.previewTarget) {
+      return
+    }
+    root.previewKind = "meta"
+    root.previewError = "Cannot render this image"
+  }
+
+  function countLines(text) {
+    if (text.length === 0) {
+      return 0
+    }
+    const lines = text.split("\n")
+    if (lines[lines.length - 1] === "") {
+      lines.pop()
+    }
+    return lines.length
+  }
+
+  function extensionOf(name) {
+    const cut = name.lastIndexOf(".")
+    return cut < 0 ? "" : name.slice(cut + 1).toLowerCase()
+  }
+
+  function isImageName(name) {
+    const ext = root.extensionOf(name)
+    return ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp" || ext === "svg" || ext === "gif"
+  }
+
+  function isTextMime(mime) {
+    if (mime.indexOf("text/") === 0) {
+      return true
+    }
+    if (mime.indexOf("+xml") >= 0 || mime.indexOf("+json") >= 0) {
+      return true
+    }
+    const exact = {
+      "application/json": true,
+      "application/javascript": true,
+      "application/xml": true,
+      "application/x-nix": true,
+      "application/x-shellscript": true,
+      "application/x-yaml": true,
+      "application/toml": true,
+      "application/x-python": true,
+      "application/x-ruby": true,
+      "application/x-perl": true
+    }
+    return exact[mime] === true
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) {
+      return bytes + " B"
+    }
+    const units = ["KiB", "MiB", "GiB", "TiB"]
+    let value = bytes
+    let unit = -1
+    do {
+      value = value / 1024
+      unit += 1
+    } while (value >= 1024 && unit < units.length - 1)
+    return (value >= 10 ? value.toFixed(0) : value.toFixed(1)) + " " + units[unit]
+  }
+
+  function twoDigits(value) {
+    return value < 10 ? "0" + value : "" + value
+  }
+
+  function formatMtime(seconds) {
+    const date = new Date(seconds * 1000)
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    const day = root.twoDigits(date.getDate())
+    if (date.getFullYear() === new Date().getFullYear()) {
+      return months[date.getMonth()] + " " + day + " " + root.twoDigits(date.getHours()) + ":" + root.twoDigits(date.getMinutes())
+    }
+    return date.getFullYear() + "-" + root.twoDigits(date.getMonth() + 1) + "-" + day
+  }
+
+  function hexChannel(value) {
+    const text = value.toString(16)
+    return text.length < 2 ? "0" + text : text
+  }
+
+  function rgbHex(r, g, b) {
+    return "#" + root.hexChannel(r) + root.hexChannel(g) + root.hexChannel(b)
+  }
+
+  function parseHex(color) {
+    return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16)]
+  }
+
+  function mixHex(from, to, amount) {
+    const a = root.parseHex(from)
+    const b = root.parseHex(to)
+    return root.rgbHex(Math.round(a[0] + (b[0] - a[0]) * amount), Math.round(a[1] + (b[1] - a[1]) * amount), Math.round(a[2] + (b[2] - a[2]) * amount))
+  }
+
+  function ansiPaletteColor(index) {
+    return root.ansiPalette[index]
+  }
+
+  function ansiColor(index) {
+    if (index < 16) {
+      return root.ansiPaletteColor(index)
+    }
+    if (index < 232) {
+      const value = index - 16
+      const levels = [0, 95, 135, 175, 215, 255]
+      return root.rgbHex(levels[Math.floor(value / 36)], levels[Math.floor(value / 6) % 6], levels[value % 6])
+    }
+    const gray = 8 + (index - 232) * 10
+    return root.rgbHex(gray, gray, gray)
+  }
+
+  function ansiReset(state) {
+    state.fg = ""
+    state.bold = false
+    state.dim = false
+    state.italic = false
+    state.underline = false
+  }
+
+  function ansiExtended(params, start) {
+    const mode = parseInt(params[start])
+    if (mode === 5 && start + 1 < params.length) {
+      return {
+        color: root.ansiColor(parseInt(params[start + 1])),
+        next: start + 2
+      }
+    }
+    if (mode === 2 && start + 3 < params.length) {
+      return {
+        color: root.rgbHex(parseInt(params[start + 1]), parseInt(params[start + 2]), parseInt(params[start + 3])),
+        next: start + 4
+      }
+    }
+    return {
+      color: "",
+      next: params.length
+    }
+  }
+
+  function ansiApply(state, params) {
+    if (params.length === 0) {
+      root.ansiReset(state)
+      return
+    }
+    let i = 0
+    while (i < params.length) {
+      const code = parseInt(params[i])
+      if (isNaN(code) || code === 0) {
+        root.ansiReset(state)
+      } else if (code === 1) {
+        state.bold = true
+      } else if (code === 2) {
+        state.dim = true
+      } else if (code === 3) {
+        state.italic = true
+      } else if (code === 4) {
+        state.underline = true
+      } else if (code === 22) {
+        state.bold = false
+        state.dim = false
+      } else if (code === 23) {
+        state.italic = false
+      } else if (code === 24) {
+        state.underline = false
+      } else if (code >= 30 && code <= 37) {
+        state.fg = root.ansiPaletteColor(code - 30)
+      } else if (code >= 90 && code <= 97) {
+        state.fg = root.ansiPaletteColor(code - 90 + 8)
+      } else if (code === 39) {
+        state.fg = ""
+      } else if (code === 38) {
+        const extended = root.ansiExtended(params, i + 1)
+        if (extended.color.length > 0) {
+          state.fg = extended.color
+        }
+        i = extended.next - 1
+      } else if (code === 48) {
+        const extended = root.ansiExtended(params, i + 1)
+        i = extended.next - 1
+      }
+      i += 1
+    }
+  }
+
+  function ansiWrap(text, state) {
+    if (text.length === 0) {
+      return ""
+    }
+    let body = text
+    if (state.bold) {
+      body = "<b>" + body + "</b>"
+    }
+    if (state.italic) {
+      body = "<i>" + body + "</i>"
+    }
+    if (state.underline) {
+      body = "<u>" + body + "</u>"
+    }
+    let color = state.fg
+    if (state.dim) {
+      color = root.mixHex(color.length > 0 ? color : "#cdd6f4", "#1e1e2e", 0.45)
+    }
+    if (color.length > 0) {
+      body = "<font color=\"" + color + "\">" + body + "</font>"
+    }
+    return body
+  }
+
+  function escapeRich(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  }
+
+  function ansiToRich(text) {
+    const state = {
+      fg: "",
+      bold: false,
+      dim: false,
+      italic: false,
+      underline: false
+    }
+    const length = text.length
+    let out = ""
+    let run = ""
+    let i = 0
+    function flush() {
+      if (run.length === 0) {
+        return
+      }
+      out += root.ansiWrap(root.escapeRich(run), state)
+      run = ""
+    }
+    while (i < length) {
+      const c = text.charAt(i)
+      if (c === "\u001b") {
+        flush()
+        const kind = text.charAt(i + 1)
+        if (kind === "[") {
+          let end = i + 2
+          while (end < length) {
+            const code = text.charCodeAt(end)
+            if (code >= 0x40 && code <= 0x7e) {
+              break
+            }
+            end += 1
+          }
+          if (text.charAt(end) === "m") {
+            const body = text.slice(i + 2, end)
+            root.ansiApply(state, body.length === 0 ? [] : body.split(";"))
+          }
+          i = end + 1
+        } else if (kind === "]") {
+          let end = i + 2
+          while (end < length) {
+            const code = text.charCodeAt(end)
+            if (code === 7) {
+              end += 1
+              break
+            }
+            if (code === 27 && text.charAt(end + 1) === "\\") {
+              end += 2
+              break
+            }
+            end += 1
+          }
+          i = end
+        } else {
+          i += 2
+        }
+        continue
+      }
+      if (c === "\n") {
+        flush()
+        out += "\n"
+        i += 1
+        continue
+      }
+      if (c === "\r") {
+        i += 1
+        continue
+      }
+      if (c === "\t") {
+        run += "    "
+        i += 1
+        continue
+      }
+      run += c
+      i += 1
+    }
+    flush()
+    return "<pre style=\"white-space: pre-wrap; font-family: 'Noto Sans Mono';\">" + out + "</pre>"
   }
 
   function enqueueRead(path, role) {
@@ -769,6 +1209,12 @@ PanelBase {
       parentCount: root.parentEntries.length,
       previewPath: root.previewPath,
       previewCount: root.previewEntries.length,
+      previewKind: root.previewKind,
+      previewTarget: root.previewTarget,
+      previewMime: root.previewMime,
+      previewLineCount: root.previewLineCount,
+      previewError: root.previewError,
+      previewImageState: root.previewImageState,
       viewportRows: currentColumn.viewportRows,
       firstVisible: currentColumn.firstVisible,
       visibleCount: currentColumn.visibleCount,
@@ -781,6 +1227,16 @@ PanelBase {
 
   function testMove(delta) {
     return root.moveSelection(delta)
+  }
+
+  function testSelect(name) {
+    const index = root.entryIndex(root.currentEntries, name)
+    if (index < 0) {
+      return false
+    }
+    root.selected = index
+    currentColumn.reveal(index)
+    return true
   }
 
   function testEnter() {
@@ -955,6 +1411,43 @@ PanelBase {
       const ms = Date.now() - root.readStarted
       root.beginParse(job, readOut.text, code !== 0, ms)
     }
+  }
+
+  Process {
+    id: mimeProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: mimeOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishMime(code, mimeOut.text)
+  }
+
+  Process {
+    id: batProc
+
+    property var job: null
+
+    running: false
+    environment: ({
+        "COLORTERM": "truecolor"
+      })
+    stdout: StdioCollector {
+      id: batOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishText(code, batOut.text)
   }
 
   FileView {
@@ -1132,14 +1625,127 @@ PanelBase {
           color: Theme.surfaceHigher
         }
 
-        ExplorerColumn {
-          id: previewColumn
+        Item {
+          id: previewPane
+
+          readonly property int padding: Math.round(10 * Theme.scale)
 
           width: columnsArea.width - parentColumn.width - Math.round(columnsArea.width * 3 / 8) - 2
           height: parent.height
-          entries: root.previewEntries
-          cursor: -1
-          emptyText: ""
+
+          ExplorerColumn {
+            id: previewColumn
+
+            anchors.fill: parent
+            visible: root.previewKind === "dir"
+            entries: root.previewEntries
+            cursor: -1
+            emptyText: ""
+          }
+
+          Flickable {
+            id: textPreview
+
+            anchors.fill: parent
+            anchors.margins: previewPane.padding
+            visible: root.previewKind === "text"
+            contentWidth: width
+            contentHeight: textBody.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+
+            TextEdit {
+              id: textBody
+
+              width: textPreview.width
+              height: contentHeight
+              text: root.previewText
+              textFormat: TextEdit.RichText
+              readOnly: true
+              selectByMouse: false
+              activeFocusOnPress: false
+              color: Theme.text
+              font.family: "Noto Sans Mono"
+              font.pixelSize: Math.round(11 * Theme.scale)
+              wrapMode: TextEdit.Wrap
+            }
+          }
+
+          Item {
+            anchors.fill: parent
+            anchors.margins: previewPane.padding
+            visible: root.previewKind === "image"
+
+            Image {
+              id: previewImage
+
+              anchors.fill: parent
+              source: root.previewImagePath.length > 0 ? "file://" + root.previewImagePath : ""
+              fillMode: Image.PreserveAspectFit
+              asynchronous: true
+              cache: false
+              sourceSize.width: Math.max(1, Math.round(width * 2))
+
+              onStatusChanged: {
+                if (root.previewKind !== "image") {
+                  return
+                }
+                if (status === Image.Loading) {
+                  root.previewImageState = "loading"
+                } else if (status === Image.Ready) {
+                  root.previewImageState = "ready"
+                } else if (status === Image.Error) {
+                  root.previewImageState = "error"
+                  root.failImage(root.previewTarget)
+                } else {
+                  root.previewImageState = "null"
+                }
+              }
+            }
+          }
+
+          Column {
+            anchors.fill: parent
+            anchors.margins: previewPane.padding
+            visible: root.previewKind === "meta"
+            spacing: Math.round(6 * Theme.scale)
+
+            Text {
+              width: parent.width
+              text: root.baseName(root.previewTarget)
+              color: Theme.text
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSize
+              font.weight: Font.Medium
+              elide: Text.ElideMiddle
+            }
+
+            MetaLine {
+              label: "Size"
+              value: root.previewMeta.size === undefined ? "" : root.formatSize(root.previewMeta.size)
+            }
+
+            MetaLine {
+              label: "Modified"
+              value: root.previewMeta.mtime === undefined ? "" : root.formatMtime(root.previewMeta.mtime)
+            }
+
+            MetaLine {
+              label: "MIME"
+              value: root.previewMime
+            }
+
+            Text {
+              width: parent.width
+              visible: root.previewError.length > 0
+              text: root.previewError
+              color: Theme.red
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              wrapMode: Text.Wrap
+            }
+          }
         }
       }
     }
@@ -1276,6 +1882,38 @@ PanelBase {
       color: Theme.overlay
       font.family: Theme.fontFamily
       font.pixelSize: Theme.fontSize
+    }
+  }
+
+  component MetaLine: Row {
+    id: metaRow
+
+    property string label: ""
+    property string value: ""
+
+    width: parent ? parent.width : 0
+    height: Math.max(labelText.implicitHeight, valueText.implicitHeight)
+    spacing: Theme.gap
+
+    Text {
+      id: labelText
+
+      width: Math.round(84 * Theme.scale)
+      text: metaRow.label
+      color: Theme.overlay
+      font.family: Theme.fontFamily
+      font.pixelSize: Theme.fontSize
+    }
+
+    Text {
+      id: valueText
+
+      width: metaRow.width - Math.round(84 * Theme.scale) - metaRow.spacing
+      text: metaRow.value
+      color: Theme.text
+      font.family: Theme.fontFamily
+      font.pixelSize: Theme.fontSize
+      wrapMode: Text.Wrap
     }
   }
 }

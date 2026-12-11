@@ -1073,6 +1073,17 @@ ShellRoot {
       return panel.testMove(delta)
     }
 
+    function explorerSelect(name: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testSelect(name)
+    }
+
     function explorerEnter(): bool {
       if (!TestDriver.active) {
         return false
