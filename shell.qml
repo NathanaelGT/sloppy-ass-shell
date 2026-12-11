@@ -124,6 +124,10 @@ ShellRoot {
       Panels.cycle("window-switcher", Hypr.focusedScreenName)
     }
 
+    function explorer(): void {
+      Panels.toggle("explorer", Hypr.focusedScreenName)
+    }
+
     function close(): void {
       Panels.close()
     }
@@ -1043,6 +1047,74 @@ ShellRoot {
       }
       Panels.cycle("window-switcher", "eDP-1")
       return "true"
+    }
+
+    function explorerState(): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return "{\"enabled\":true,\"open\":false}"
+      }
+      const state = panel.testState()
+      state.enabled = true
+      return JSON.stringify(state)
+    }
+
+    function explorerMove(delta: int): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testMove(delta)
+    }
+
+    function explorerEnter(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testEnter()
+    }
+
+    function explorerLeave(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testLeave()
+    }
+
+    function explorerScrollEnd(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testScrollEnd()
+    }
+
+    function explorerNavigate(path: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testNavigate(path)
     }
 
     function musicState(): string {
@@ -2878,6 +2950,17 @@ ShellRoot {
     panelComponent: Component {
       WindowSwitcher {
         modelData: windowSwitcherGate.modelData
+      }
+    }
+  }
+
+  PanelGate {
+    id: explorerGate
+
+    panelKey: "explorer"
+    panelComponent: Component {
+      ExplorerPanel {
+        modelData: explorerGate.modelData
       }
     }
   }

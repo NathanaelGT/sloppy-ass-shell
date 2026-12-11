@@ -70,6 +70,19 @@ breadcrumb, meta, typed rows) is the deterministic read;
 row. None of these move the cursor or touch playback — row play and
 double-click have no driver seam and are audible.
 
+## Explorer
+
+Opens at `~/dev`; one `find` pass per directory, sorted in JS, rendered as a
+virtualized visible-row slice. `test explorerState` dumps open/path, selection
+index and name, entry count, `readMs` for the last read, the parent/preview
+paths and counts, and the visible row window and names; `test explorerMove
+<delta>` moves the cursor, `test explorerEnter` / `test explorerLeave` mirror
+`l` / `h` (poll `explorerState` until `loading:false` afterwards), `test
+explorerScrollEnd` jumps the current column to its last rows, and `test
+explorerNavigate <path>` loads any absolute directory (testing `~/dev` is the
+open default). None of them move the real cursor or focus; real keys rely on
+the panel's exclusive keyboard focus and wheel scrolling has no separate seam.
+
 ## Dashboard
 
 `test dashState` dumps players (identity/playing), the manual pick

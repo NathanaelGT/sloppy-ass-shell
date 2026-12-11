@@ -1,0 +1,769 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "../theme"
+import "../components"
+import "../services"
+
+PanelBase {
+  id: root
+
+  panelName: "explorer"
+  align: "center"
+  vertical: "center"
+  attached: false
+  cardWidth: modelData ? Math.round(modelData.width * 0.6) : 1152
+  fixedCardHeight: modelData ? Math.round(modelData.height * 0.6) : 648
+  exclusiveFocus: true
+  forceKeyboard: root.open
+
+  readonly property string homeBase: Quickshell.env("HOME") || ""
+  readonly property string homeDir: root.homeBase + "/dev"
+  readonly property int rowHeight: Math.round(24 * Theme.scale)
+  readonly property string padZeros: "000000000000"
+
+  property string currentPath: ""
+  property var currentEntries: []
+  property bool currentDenied: false
+  property bool loadingCurrent: false
+  property bool slowRead: false
+  property int selected: -1
+  property var parentEntries: []
+  property string previewPath: ""
+  property var previewEntries: []
+  property string pendingSelectName: ""
+  property var cache: ({})
+  property var readQueue: []
+  property bool readBusy: false
+  property int readStarted: 0
+  property int lastReadMs: 0
+  property int parseStart: 0
+  property int buildMs: 0
+  property int sortMs: 0
+  property var parseJob: null
+  property string parseText: ""
+  property int parsePos: 0
+  property var parseEntries: []
+  property bool parseDenied: false
+  property int parseReadMs: 0
+  property var userNames: ({})
+
+  function compareEntries(a, b) {
+    if (a.key !== b.key) {
+      return a.key < b.key ? -1 : 1
+    }
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+  }
+
+  function sortKey(name, isDir) {
+    const lower = name.toLowerCase()
+    const padded = lower.replace(/[0-9]+/g, digits => {
+      const number = digits.replace(/^0+/, "") || "0"
+      if (number.length >= root.padZeros.length) {
+        return number
+      }
+      return root.padZeros.slice(0, root.padZeros.length - number.length) + number
+    })
+    return (isDir ? "0" : "1") + padded
+  }
+
+  function beginParse(job, text, denied, ms) {
+    root.parseJob = job
+    root.parseText = text
+    root.parsePos = 0
+    root.parseEntries = []
+    root.parseDenied = denied
+    root.parseReadMs = ms
+    root.parseStart = Date.now()
+    parseTimer.restart()
+  }
+
+  function parseChunk() {
+    const text = root.parseText
+    const entries = root.parseEntries
+    const size = text.length
+    const tickStart = Date.now()
+    let lines = 0
+    let pos = root.parsePos
+    while (pos < size) {
+      let end = text.indexOf("\n", pos)
+      if (end < 0) {
+        end = size
+      }
+      if (end > pos) {
+        const t1 = text.indexOf("\t", pos)
+        const t2 = t1 < 0 ? -1 : text.indexOf("\t", t1 + 1)
+        const t3 = t2 < 0 ? -1 : text.indexOf("\t", t2 + 1)
+        const t4 = t3 < 0 ? -1 : text.indexOf("\t", t3 + 1)
+        const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
+        if (t5 >= 0 && t5 < end) {
+          const name = text.slice(t5 + 1, end)
+          const type = text.slice(pos, t1)
+          const isDir = type === "d"
+          entries.push({
+            name: name,
+            key: root.sortKey(name, isDir),
+            isDir: isDir,
+            size: parseInt(text.slice(t1 + 1, t2)),
+            mtime: parseFloat(text.slice(t2 + 1, t3)),
+            mode: text.slice(t3 + 1, t4),
+            owner: root.ownerName(text.slice(t4 + 1, t5))
+          })
+        }
+      }
+      pos = end + 1
+      lines += 1
+      if (lines >= 2048 && Date.now() - tickStart > 10) {
+        break
+      }
+    }
+    root.parsePos = pos
+    if (pos < size) {
+      parseTimer.restart()
+      return
+    }
+    root.buildMs = Date.now() - root.parseStart
+    const sortStart = Date.now()
+    entries.sort(root.compareEntries)
+    root.sortMs = Date.now() - sortStart
+    const job = root.parseJob
+    const denied = root.parseDenied
+    const ms = root.parseReadMs
+    root.parseText = ""
+    root.parseJob = null
+    root.parseEntries = []
+    root.finishRead(job, entries, denied, ms)
+  }
+
+  function findCommand(path) {
+    return ["find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%s\t%T@\t%m\t%U\t%f\n"]
+  }
+
+  function ownerName(uid) {
+    return root.userNames[uid] || uid
+  }
+
+  function parsePasswd(text) {
+    const names = {}
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      const parts = lines[i].split(":")
+      if (parts.length >= 3 && parts[0].length > 0) {
+        names[parts[2]] = parts[0]
+      }
+    }
+    root.userNames = names
+  }
+
+  function parentOf(path) {
+    if (!path || path === "/") {
+      return "/"
+    }
+    const cut = path.lastIndexOf("/")
+    return cut <= 0 ? "/" : path.slice(0, cut)
+  }
+
+  function baseName(path) {
+    if (!path || path === "/") {
+      return "/"
+    }
+    return path.slice(path.lastIndexOf("/") + 1)
+  }
+
+  function childPath(path, name) {
+    return path === "/" ? "/" + name : path + "/" + name
+  }
+
+  function shortPath() {
+    if (root.homeBase.length > 0 && root.currentPath === root.homeBase) {
+      return "~"
+    }
+    if (root.homeBase.length > 0 && root.currentPath.indexOf(root.homeBase + "/") === 0) {
+      return "~" + root.currentPath.slice(root.homeBase.length)
+    }
+    return root.currentPath
+  }
+
+  function selectedEntry() {
+    return root.currentEntries[root.selected] || null
+  }
+
+  function parentIndex() {
+    const name = root.baseName(root.currentPath)
+    for (let i = 0; i < root.parentEntries.length; i++) {
+      if (root.parentEntries[i].name === name) {
+        return i
+      }
+    }
+    return -1
+  }
+
+  function reset() {
+    root.cache = ({})
+    root.readQueue = []
+    root.currentEntries = []
+    root.parentEntries = []
+    root.previewEntries = []
+    root.previewPath = ""
+    root.currentPath = ""
+    root.selected = -1
+    root.loadingCurrent = false
+    root.slowRead = false
+    root.pendingSelectName = ""
+  }
+
+  function openAt(path) {
+    root.currentPath = path
+    root.currentEntries = []
+    root.parentEntries = []
+    root.previewEntries = []
+    root.previewPath = ""
+    root.selected = -1
+    root.currentDenied = false
+    root.loadCurrent("")
+    root.loadParent()
+  }
+
+  function navigateTo(path, selectName) {
+    if (path === root.currentPath) {
+      return
+    }
+    root.currentPath = path
+    root.currentEntries = []
+    root.currentDenied = false
+    root.parentEntries = []
+    root.selected = -1
+    root.previewEntries = []
+    root.previewPath = ""
+    root.loadCurrent(selectName)
+    root.loadParent()
+  }
+
+  function loadCurrent(selectName) {
+    root.pendingSelectName = selectName
+    const hit = root.cache[root.currentPath]
+    if (hit) {
+      root.applyCurrent(hit)
+      return
+    }
+    root.loadingCurrent = true
+    root.slowRead = false
+    slowTimer.restart()
+    root.enqueueRead(root.currentPath, "current")
+  }
+
+  function applyCurrent(listing) {
+    root.loadingCurrent = false
+    root.slowRead = false
+    slowTimer.stop()
+    root.currentEntries = listing.entries
+    root.currentDenied = listing.denied
+    let index = 0
+    if (root.pendingSelectName.length > 0) {
+      const found = root.entryIndex(listing.entries, root.pendingSelectName)
+      if (found >= 0) {
+        index = found
+      }
+    }
+    root.selected = listing.entries.length === 0 ? -1 : index
+    root.pendingSelectName = ""
+    currentColumn.reveal(root.selected)
+  }
+
+  function entryIndex(entries, name) {
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].name === name) {
+        return i
+      }
+    }
+    return -1
+  }
+
+  function loadParent() {
+    const path = root.parentOf(root.currentPath)
+    if (path === root.currentPath) {
+      root.parentEntries = []
+      return
+    }
+    const hit = root.cache[path]
+    if (hit) {
+      root.parentEntries = hit.entries
+      parentColumn.reveal(root.parentIndex())
+      return
+    }
+    root.enqueueRead(path, "parent")
+  }
+
+  function schedulePreview() {
+    root.previewEntries = []
+    root.previewPath = ""
+    const entry = root.selectedEntry()
+    if (!entry || !entry.isDir) {
+      previewTimer.stop()
+      return
+    }
+    root.previewPath = root.childPath(root.currentPath, entry.name)
+    previewTimer.restart()
+  }
+
+  function loadPreview() {
+    const path = root.previewPath
+    if (path.length === 0) {
+      return
+    }
+    const hit = root.cache[path]
+    if (hit) {
+      root.previewEntries = hit.entries
+      return
+    }
+    root.previewEntries = []
+    root.enqueueRead(path, "preview")
+  }
+
+  function enqueueRead(path, role) {
+    if (root.cache[path]) {
+      root.deliver(role, path, root.cache[path])
+      return
+    }
+    for (let i = 0; i < root.readQueue.length; i++) {
+      if (root.readQueue[i].path === path && root.readQueue[i].role === role) {
+        return
+      }
+    }
+    root.readQueue.push({
+      path: path,
+      role: role
+    })
+    root.pumpRead()
+  }
+
+  function pumpRead() {
+    if (root.readBusy || root.readQueue.length === 0) {
+      return
+    }
+    const job = root.readQueue.shift()
+    root.readBusy = true
+    root.readStarted = Date.now()
+    readProc.job = job
+    readProc.command = root.findCommand(job.path)
+    readProc.running = true
+  }
+
+  function deliver(role, path, listing) {
+    if (role === "current") {
+      if (path !== root.currentPath) {
+        return
+      }
+      root.applyCurrent(listing)
+    } else if (role === "parent") {
+      if (path === root.parentOf(root.currentPath)) {
+        root.parentEntries = listing.entries
+        parentColumn.reveal(root.parentIndex())
+      }
+    } else if (role === "preview") {
+      if (path === root.previewPath) {
+        root.previewEntries = listing.entries
+      }
+    }
+  }
+
+  function finishRead(job, entries, denied, ms) {
+    root.readBusy = false
+    readProc.job = null
+    if (!job) {
+      root.pumpRead()
+      return
+    }
+    const listing = {
+      entries: entries,
+      denied: denied
+    }
+    root.cache[job.path] = listing
+    root.lastReadMs = ms
+    root.deliver(job.role, job.path, listing)
+    root.pumpRead()
+  }
+
+  function moveSelection(delta) {
+    const count = root.currentEntries.length
+    if (count === 0) {
+      return false
+    }
+    const base = root.selected < 0 ? 0 : root.selected
+    root.selected = Math.max(0, Math.min(count - 1, base + delta))
+    currentColumn.reveal(root.selected)
+    return true
+  }
+
+  function enterSelected() {
+    const entry = root.selectedEntry()
+    if (!entry || !entry.isDir) {
+      return false
+    }
+    root.navigateTo(root.childPath(root.currentPath, entry.name), "")
+    return true
+  }
+
+  function goParent() {
+    if (root.currentPath === "/" || root.currentPath.length === 0) {
+      return false
+    }
+    const name = root.baseName(root.currentPath)
+    root.navigateTo(root.parentOf(root.currentPath), name)
+    return true
+  }
+
+  function visibleNames() {
+    const out = []
+    const start = currentColumn.firstVisible
+    const end = Math.min(root.currentEntries.length, start + currentColumn.visibleCount)
+    for (let i = start; i < end; i++) {
+      out.push(root.currentEntries[i].name)
+    }
+    return out
+  }
+
+  function testState() {
+    const entry = root.selectedEntry()
+    return {
+      open: root.open,
+      path: root.currentPath,
+      selection: root.selected,
+      selectedName: entry ? entry.name : "",
+      selectedIsDir: entry ? entry.isDir : false,
+      count: root.currentEntries.length,
+      loading: root.loadingCurrent,
+      denied: root.currentDenied,
+      readMs: root.lastReadMs,
+      buildMs: root.buildMs,
+      sortMs: root.sortMs,
+      parentPath: root.parentOf(root.currentPath),
+      parentSelection: root.parentIndex(),
+      parentCount: root.parentEntries.length,
+      previewPath: root.previewPath,
+      previewCount: root.previewEntries.length,
+      firstVisible: currentColumn.firstVisible,
+      visibleCount: currentColumn.visibleCount,
+      contentY: Math.round(currentColumn.contentY),
+      contentHeight: Math.round(currentColumn.contentHeight),
+      viewportHeight: Math.round(currentColumn.height),
+      visible: root.visibleNames()
+    }
+  }
+
+  function testMove(delta) {
+    return root.moveSelection(delta)
+  }
+
+  function testEnter() {
+    return root.enterSelected()
+  }
+
+  function testLeave() {
+    return root.goParent()
+  }
+
+  function testNavigate(path) {
+    if (!path || path.charAt(0) !== "/") {
+      return false
+    }
+    root.navigateTo(path, "")
+    return true
+  }
+
+  function testScrollEnd() {
+    currentColumn.scrollToEnd()
+    return true
+  }
+
+  onOpened: {
+    root.reset()
+    root.openAt(root.homeDir)
+  }
+
+  onSelectedChanged: root.schedulePreview()
+
+  onKeyPressed: event => {
+    const text = event.text
+    if (text === "j" || event.key === Qt.Key_Down) {
+      root.moveSelection(1)
+    } else if (text === "k" || event.key === Qt.Key_Up) {
+      root.moveSelection(-1)
+    } else if (text === "l" || event.key === Qt.Key_Right) {
+      root.enterSelected()
+    } else if (text === "h" || event.key === Qt.Key_Left) {
+      root.goParent()
+    } else if (text === "q") {
+      Panels.close()
+    } else {
+      return
+    }
+    event.accepted = true
+  }
+
+  Timer {
+    id: previewTimer
+
+    interval: 120
+    running: false
+    onTriggered: root.loadPreview()
+  }
+
+  Timer {
+    id: parseTimer
+
+    interval: 0
+    running: false
+    onTriggered: root.parseChunk()
+  }
+
+  Timer {
+    id: slowTimer
+
+    interval: 150
+    running: false
+    onTriggered: if (root.loadingCurrent) {
+      root.slowRead = true
+    }
+  }
+
+  Process {
+    id: readProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: readOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => {
+      const job = readProc.job
+      const ms = Date.now() - root.readStarted
+      root.beginParse(job, readOut.text, code !== 0, ms)
+    }
+  }
+
+  FileView {
+    path: "/etc/passwd"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.parsePasswd(text())
+  }
+
+  overlayData: Item {
+    id: surface
+
+    anchors.fill: parent
+
+    Text {
+      id: pathText
+
+      anchors.left: parent.left
+      anchors.right: readSpinner.left
+      anchors.top: parent.top
+      anchors.leftMargin: root.contentPad
+      anchors.rightMargin: Theme.gap
+      anchors.topMargin: root.contentPad
+      height: Math.round(20 * Theme.scale)
+      text: root.shortPath()
+      color: Theme.subtext
+      font.family: Theme.fontFamily
+      font.pixelSize: Theme.fontSize
+      font.weight: Font.Medium
+      elide: Text.ElideMiddle
+      verticalAlignment: Text.AlignVCenter
+    }
+
+    Spinner {
+      id: readSpinner
+
+      anchors.right: parent.right
+      anchors.rightMargin: root.contentPad
+      anchors.verticalCenter: pathText.verticalCenter
+      width: Math.round(14 * Theme.scale)
+      height: width
+      visible: root.loadingCurrent && root.slowRead
+      running: visible
+      layer.enabled: visible
+      layer.samples: 4
+    }
+
+    Item {
+      id: columnsArea
+
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: pathText.bottom
+      anchors.bottom: parent.bottom
+      anchors.leftMargin: root.contentPad
+      anchors.rightMargin: root.contentPad
+      anchors.topMargin: Theme.gap
+      anchors.bottomMargin: root.contentPad
+
+      Row {
+        anchors.fill: parent
+        spacing: 0
+
+        ExplorerColumn {
+          id: parentColumn
+
+          width: Math.round(columnsArea.width / 8)
+          height: parent.height
+          entries: root.parentEntries
+          cursor: root.parentIndex()
+          emptyText: ""
+        }
+
+        Rectangle {
+          width: 1
+          height: parent.height
+          color: Theme.surfaceHigher
+        }
+
+        ExplorerColumn {
+          id: currentColumn
+
+          width: Math.round(columnsArea.width * 3 / 8)
+          height: parent.height
+          entries: root.currentEntries
+          cursor: root.selected
+          clickable: true
+          emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
+          onRowClicked: index => {
+            root.selected = index
+            currentColumn.reveal(index)
+          }
+          onRowActivated: index => {
+            root.selected = index
+            root.enterSelected()
+          }
+        }
+
+        Rectangle {
+          width: 1
+          height: parent.height
+          color: Theme.surfaceHigher
+        }
+
+        ExplorerColumn {
+          id: previewColumn
+
+          width: columnsArea.width - parentColumn.width - Math.round(columnsArea.width * 3 / 8) - 2
+          height: parent.height
+          entries: root.previewEntries
+          cursor: -1
+          emptyText: ""
+        }
+      }
+    }
+  }
+
+  component ExplorerColumn: Item {
+    id: column
+
+    property var entries: []
+    property int cursor: -1
+    property bool clickable: false
+    property string emptyText: ""
+    signal rowClicked(int index)
+    signal rowActivated(int index)
+
+    readonly property int rowHeight: root.rowHeight
+    readonly property int count: entries ? entries.length : 0
+    readonly property int firstVisible: Math.max(0, Math.floor(view.contentY / rowHeight) - 2)
+    readonly property int visibleCount: Math.min(Math.max(0, count - firstVisible), Math.ceil(view.height / rowHeight) + 4)
+    readonly property real contentY: view.contentY
+    readonly property real contentHeight: view.contentHeight
+
+    function reveal(index) {
+      if (index < 0 || view.height <= 0) {
+        return
+      }
+      const top = index * rowHeight
+      if (top < view.contentY) {
+        view.contentY = top
+      } else if (top + rowHeight > view.contentY + view.height) {
+        view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, top + rowHeight - view.height))
+      }
+    }
+
+    function scrollToEnd() {
+      view.contentY = Math.max(0, view.contentHeight - view.height)
+    }
+
+    clip: true
+
+    Flickable {
+      id: view
+
+      anchors.fill: parent
+      contentWidth: width
+      contentHeight: column.count * column.rowHeight
+      boundsBehavior: Flickable.StopAtBounds
+      flickableDirection: Flickable.VerticalFlick
+
+      Repeater {
+        model: column.visibleCount
+
+        delegate: Item {
+          id: rowItem
+
+          required property int index
+
+          readonly property int entryIndex: column.firstVisible + rowItem.index
+          readonly property var entry: column.entries[rowItem.entryIndex]
+
+          y: rowItem.entryIndex * column.rowHeight
+          width: view.width
+          height: column.rowHeight
+
+          Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: Math.round(2 * Theme.scale)
+            anchors.rightMargin: Math.round(2 * Theme.scale)
+            radius: Theme.rowRadius
+            color: rowItem.entryIndex === column.cursor ? Theme.surface : (rowHover.containsMouse ? Theme.surface : "transparent")
+          }
+
+          Text {
+            anchors.left: parent.left
+            anchors.leftMargin: Math.round(10 * Theme.scale)
+            anchors.right: parent.right
+            anchors.rightMargin: Math.round(8 * Theme.scale)
+            anchors.verticalCenter: parent.verticalCenter
+            text: rowItem.entry ? rowItem.entry.name : ""
+            color: rowItem.entry && rowItem.entry.isDir ? Theme.primary : Theme.text
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSize
+            elide: Text.ElideRight
+          }
+
+          MouseArea {
+            id: rowHover
+
+            anchors.fill: parent
+            visible: column.clickable
+            hoverEnabled: column.clickable
+            cursorShape: Qt.PointingHandCursor
+            onClicked: column.rowClicked(rowItem.entryIndex)
+            onDoubleClicked: column.rowActivated(rowItem.entryIndex)
+          }
+        }
+      }
+    }
+
+    Text {
+      anchors.centerIn: parent
+      visible: column.count === 0 && column.emptyText.length > 0
+      text: column.emptyText
+      color: Theme.overlay
+      font.family: Theme.fontFamily
+      font.pixelSize: Theme.fontSize
+    }
+  }
+}
