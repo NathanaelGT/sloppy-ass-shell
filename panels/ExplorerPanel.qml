@@ -70,9 +70,9 @@ PanelBase {
   property var cache: ({})
   property var readQueue: []
   property bool readBusy: false
-  property int readStarted: 0
+  property real readStarted: 0
   property int lastReadMs: 0
-  property int parseStart: 0
+  property real parseStart: 0
   property int buildMs: 0
   property int sortMs: 0
   property var parseJob: null
@@ -369,14 +369,14 @@ PanelBase {
   }
 
   function finishParse(job, entries, denied, ms) {
-    let links = false
+    const paths = []
     for (let i = 0; i < entries.length; i++) {
-      if (entries[i].isLink && !entries[i].broken) {
-        links = true
-        break
+      const entry = entries[i]
+      if (entry.isLink && !entry.broken) {
+        paths.push(root.childPath(job.path, entry.name))
       }
     }
-    if (!links) {
+    if (paths.length === 0) {
       root.finishRead(job, entries, denied, ms)
       return
     }
@@ -384,10 +384,27 @@ PanelBase {
       job: job,
       entries: entries,
       denied: denied,
-      ms: ms
+      ms: ms,
+      paths: paths,
+      pos: 0
     }
-    linkProc.command = ["find", "-L", job.path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%m\t%U\t%G\t%f\n"]
-    linkProc.running = true
+    root.runLinkChunk()
+  }
+
+  function runLinkChunk() {
+    const pending = root.linkJob
+    if (!pending) {
+      return
+    }
+    if (pending.pos >= pending.paths.length) {
+      root.linkJob = null
+      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms)
+      return
+    }
+    const chunk = pending.paths.slice(pending.pos, pending.pos + 200)
+    pending.pos += chunk.length
+    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%n", "--"].concat(chunk)
+    statProc.running = true
   }
 
   function applyLinkTargets(entries, text) {
@@ -401,17 +418,13 @@ PanelBase {
       const t1 = line.indexOf("\t")
       const t2 = t1 < 0 ? -1 : line.indexOf("\t", t1 + 1)
       const t3 = t2 < 0 ? -1 : line.indexOf("\t", t2 + 1)
-      const t4 = t3 < 0 ? -1 : line.indexOf("\t", t3 + 1)
-      if (t4 < 0) {
+      if (t3 < 0) {
         continue
       }
-      if (line.slice(0, t1) === "l") {
-        continue
-      }
-      targets[line.slice(t4 + 1)] = {
-        mode: line.slice(t1 + 1, t2),
-        uid: parseInt(line.slice(t2 + 1, t3)),
-        gid: parseInt(line.slice(t3 + 1, t4))
+      targets[root.baseName(line.slice(t3 + 1))] = {
+        mode: line.slice(0, t1),
+        uid: parseInt(line.slice(t1 + 1, t2)),
+        gid: parseInt(line.slice(t2 + 1, t3))
       }
     }
     for (let i = 0; i < entries.length; i++) {
@@ -427,12 +440,11 @@ PanelBase {
 
   function finishLinkPass(text) {
     const pending = root.linkJob
-    root.linkJob = null
     if (!pending) {
       return
     }
     root.applyLinkTargets(pending.entries, text)
-    root.finishRead(pending.job, pending.entries, pending.denied, pending.ms)
+    root.runLinkChunk()
   }
 
   function findCommand(path) {
@@ -2593,18 +2605,18 @@ PanelBase {
   }
 
   Process {
-    id: linkProc
+    id: statProc
 
     running: false
     stdout: StdioCollector {
-      id: linkOut
+      id: statOut
 
       waitForEnd: true
     }
     stderr: StdioCollector {
       waitForEnd: true
     }
-    onExited: code => root.finishLinkPass(linkOut.text)
+    onExited: root.finishLinkPass(statOut.text)
   }
 
   Process {
