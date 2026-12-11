@@ -135,6 +135,21 @@ committed afterwards), `searchMatches` (matching row indices) and `searchIndex`
 are never hidden, and the jump/step is deterministic; real `/`, letters, Esc
 and Enter work because the prompt takes keyboard focus.
 
+Sort and Linemode: `test explorerSort <n|N|m|M|s|S|e|E>` sorts the current,
+parent and preview listings by name/mtime/size/extension (uppercase reverses
+that key's default direction; directories stay first), and
+`test explorerLinemode <s|m|p|o|n>` sets the current column's right-aligned
+field (size with a directory item count, mtime, permissions, owner:group,
+none). Both are independent and reset to name / none on every open.
+`test explorerKey <text>` feeds one Normal-mode key through the real handler,
+so the `,`/`m` prefixes and the cancel-on-non-match rule are asserted without
+injected input (a `,q` must not close the panel or sort). `explorerState` adds
+`sort`, `sortReverse`, `sortLabel`, `linemode` and `pendingPrefix`;
+`test explorerRow <index> <current|parent|preview>` (both arguments required)
+returns that row's name/kind/linemode text plus size/mtime/mode/owner:group, so
+ordering and field values are asserted without a screenshot. Directory counts are read only for
+visible rows, one bounded `find -maxdepth 1` per directory, cached per path.
+
 ## Dashboard
 
 `test dashState` dumps players (identity/playing), the manual pick

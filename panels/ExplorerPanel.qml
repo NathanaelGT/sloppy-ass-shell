@@ -84,12 +84,143 @@ PanelBase {
   property int searchOriginIndex: -1
   property real searchOriginY: 0
   readonly property string searchQuery: root.searchOpen ? root.searchDraft : root.searchCommitted
+  property string sortField: "name"
+  property bool sortReverse: false
+  property string linemode: "none"
+  property string pendingPrefix: ""
+  property var countCache: ({})
+  property var countQueue: []
+  property bool countBusy: false
 
-  function compareEntries(a, b) {
-    if (a.key !== b.key) {
-      return a.key < b.key ? -1 : 1
+  function sortDescending() {
+    return (root.sortField === "size" || root.sortField === "mtime") !== root.sortReverse
+  }
+
+  function sortLabel() {
+    return root.sortField + (root.sortDescending() ? " ↓" : " ↑")
+  }
+
+  function rankExtensions(entries) {
+    const ranks = new Map()
+    const unique = []
+    for (let i = 0; i < entries.length; i++) {
+      const ext = entries[i].ext
+      if (!ranks.has(ext)) {
+        ranks.set(ext, 0)
+        unique.push(ext)
+      }
     }
-    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+    unique.sort()
+    for (let i = 0; i < unique.length; i++) {
+      ranks.set(unique[i], i)
+    }
+    for (let i = 0; i < entries.length; i++) {
+      entries[i].extRank = ranks.get(entries[i].ext)
+    }
+  }
+
+  function sortList(list) {
+    const field = root.sortField
+    const desc = root.sortDescending()
+    if (field === "ext" && list.length > 0 && list[0].extRank === undefined) {
+      root.rankExtensions(list)
+    }
+    list.sort((a, b) => {
+      if (a.isDir !== b.isDir) {
+        return a.isDir ? -1 : 1
+      }
+      let result = 0
+      if (field === "mtime") {
+        result = a.mtime - b.mtime
+      } else if (field === "size") {
+        result = a.size - b.size
+      } else if (field === "ext") {
+        result = a.extRank - b.extRank
+      } else {
+        result = a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+      }
+      if (desc) {
+        result = -result
+      }
+      if (result !== 0) {
+        return result
+      }
+      return a.key === b.key ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : a.key < b.key ? -1 : 1
+    })
+  }
+
+  function applySort() {
+    const entry = root.selectedEntry()
+    const selectedName = entry ? entry.name : ""
+    const currentListing = root.cache[root.currentPath]
+    if (currentListing) {
+      root.currentAll = currentListing.entries
+    }
+    const parentPath = root.parentOf(root.currentPath)
+    const parentListing = parentPath === root.currentPath ? null : root.cache[parentPath]
+    if (parentListing) {
+      root.parentAll = parentListing.entries
+    }
+    const previewListing = root.previewPath.length > 0 ? root.cache[root.previewPath] : null
+    if (previewListing) {
+      root.previewAll = previewListing.entries
+    }
+    const lists = []
+    const add = list => {
+      if (list && lists.indexOf(list) < 0) {
+        lists.push(list)
+      }
+    }
+    add(root.currentAll)
+    add(root.parentAll)
+    add(root.previewAll)
+    for (let i = 0; i < lists.length; i++) {
+      root.sortList(lists[i])
+    }
+    if (currentListing) {
+      currentListing.field = root.sortField
+      currentListing.reverse = root.sortReverse
+    }
+    if (parentListing) {
+      parentListing.field = root.sortField
+      parentListing.reverse = root.sortReverse
+    }
+    if (previewListing) {
+      previewListing.field = root.sortField
+      previewListing.reverse = root.sortReverse
+    }
+    root.currentAll = root.currentAll.slice(0)
+    root.parentAll = root.parentAll.slice(0)
+    root.previewAll = root.previewAll.slice(0)
+    root.currentEntries = root.filterEntries(root.currentAll)
+    root.parentEntries = root.filterEntries(root.parentAll)
+    root.previewEntries = root.filterEntries(root.previewAll)
+    if (selectedName.length > 0) {
+      const found = root.entryIndex(root.currentEntries, selectedName)
+      if (found >= 0) {
+        root.selected = found
+      }
+    }
+    currentColumn.reveal(root.selected)
+    parentColumn.reveal(root.parentIndex())
+    root.refreshSearch()
+    const currentName = root.selectedEntry() ? root.selectedEntry().name : ""
+    if (currentName !== selectedName) {
+      root.schedulePreview()
+    }
+    root.requestVisibleCounts()
+  }
+
+  function sortedListing(listing) {
+    if (!listing) {
+      return listing
+    }
+    if (listing.field !== root.sortField || listing.reverse !== root.sortReverse) {
+      root.sortList(listing.entries)
+      listing.field = root.sortField
+      listing.reverse = root.sortReverse
+    }
+    return listing
   }
 
   function sortKey(name, isDir) {
@@ -135,27 +266,31 @@ PanelBase {
         const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
         const t6 = t5 < 0 ? -1 : text.indexOf("\t", t5 + 1)
         const t7 = t6 < 0 ? -1 : text.indexOf("\t", t6 + 1)
-        if (t7 >= 0 && t7 < end) {
-          const name = text.slice(t7 + 1, end)
+        const t8 = t7 < 0 ? -1 : text.indexOf("\t", t7 + 1)
+        if (t8 >= 0 && t8 < end) {
+          const name = text.slice(t8 + 1, end)
           const type = text.slice(pos, t1)
           const linkTarget = text.slice(t2 + 1, t3)
           const targetType = text.slice(t1 + 1, t2)
           const isLink = type === "l"
           const isDir = isLink ? targetType === "d" : type === "d"
           const uid = parseInt(text.slice(t6 + 1, t7))
+          const key = root.sortKey(name, isDir)
           entries.push({
             name: name,
-            key: root.sortKey(name, isDir),
+            key: key,
             isDir: isDir,
             isLink: isLink,
             broken: isLink && (targetType === "N" || targetType === "L"),
             targetType: targetType,
             linkTarget: linkTarget,
             uid: uid,
+            group: text.slice(t7 + 1, t8),
             size: parseInt(text.slice(t3 + 1, t4)),
             mtime: parseFloat(text.slice(t4 + 1, t5)),
             mode: text.slice(t5 + 1, t6),
-            owner: root.ownerName(uid)
+            owner: root.ownerName(uid),
+            ext: root.extensionOf(name)
           })
         }
       }
@@ -172,7 +307,7 @@ PanelBase {
     }
     root.buildMs = Date.now() - root.parseStart
     const sortStart = Date.now()
-    entries.sort(root.compareEntries)
+    root.sortList(entries)
     root.sortMs = Date.now() - sortStart
     const job = root.parseJob
     const denied = root.parseDenied
@@ -184,7 +319,7 @@ PanelBase {
   }
 
   function findCommand(path) {
-    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%f\n"]
+    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%g\t%f\n"]
   }
 
   function ownerName(uid) {
@@ -301,6 +436,12 @@ PanelBase {
     root.cursorMemory = ({})
     root.previousPath = ""
     root.motionPending = false
+    root.sortField = "name"
+    root.sortReverse = false
+    root.linemode = "none"
+    root.pendingPrefix = ""
+    root.countCache = ({})
+    root.countQueue = []
     root.clearSearch()
   }
 
@@ -311,6 +452,7 @@ PanelBase {
     root.invalidatePreview()
     root.selected = -1
     root.currentDenied = false
+    root.countQueue = []
     root.loadCurrent("")
     root.loadParent()
   }
@@ -331,6 +473,8 @@ PanelBase {
     root.selected = -1
     root.invalidatePreview()
     root.motionPending = false
+    root.pendingPrefix = ""
+    root.countQueue = []
     root.loadCurrent(selectName)
     root.loadParent()
   }
@@ -339,7 +483,7 @@ PanelBase {
     root.pendingSelectName = selectName
     const hit = root.cache[root.currentPath]
     if (hit) {
-      root.applyCurrent(hit)
+      root.applyCurrent(root.sortedListing(hit))
       return
     }
     root.loadingCurrent = true
@@ -369,6 +513,7 @@ PanelBase {
     root.selected = root.currentEntries.length === 0 ? -1 : index
     root.pendingSelectName = ""
     currentColumn.reveal(root.selected)
+    root.requestVisibleCounts()
   }
 
   function entryIndex(entries, name) {
@@ -413,8 +558,9 @@ PanelBase {
     }
     const hit = root.cache[path]
     if (hit) {
-      root.parentAll = hit.entries
-      root.parentEntries = root.filterEntries(hit.entries)
+      const listing = root.sortedListing(hit)
+      root.parentAll = listing.entries
+      root.parentEntries = root.filterEntries(listing.entries)
       parentColumn.reveal(root.parentIndex())
       return
     }
@@ -530,10 +676,11 @@ PanelBase {
   function loadPreviewDir(path) {
     const hit = root.cache[path]
     if (hit) {
-      root.previewAll = hit.entries
-      root.previewEntries = root.filterEntries(hit.entries)
-      root.previewError = hit.denied ? "Permission denied" : ""
-      root.previewReason = hit.denied ? "permission-denied" : ""
+      const listing = root.sortedListing(hit)
+      root.previewAll = listing.entries
+      root.previewEntries = root.filterEntries(listing.entries)
+      root.previewError = listing.denied ? "Permission denied" : ""
+      root.previewReason = listing.denied ? "permission-denied" : ""
       return
     }
     root.previewEntries = []
@@ -796,6 +943,170 @@ PanelBase {
     return date.getFullYear() + "-" + root.twoDigits(date.getMonth() + 1) + "-" + day
   }
 
+  function humanSize(bytes) {
+    if (bytes < 1024) {
+      return bytes + "B"
+    }
+    const units = ["K", "M", "G", "T", "P"]
+    let value = bytes
+    let unit = -1
+    do {
+      value = value / 1024
+      unit += 1
+    } while (value >= 1024 && unit < units.length - 1)
+    return (value >= 10 ? value.toFixed(0) : value.toFixed(1)) + units[unit]
+  }
+
+  function permissionText(entry) {
+    if (!entry) {
+      return ""
+    }
+    const bits = parseInt(entry.mode, 8)
+    if (isNaN(bits)) {
+      return entry.mode
+    }
+    const triple = value => {
+      let out = ""
+      out += value & 4 ? "r" : "-"
+      out += value & 2 ? "w" : "-"
+      out += value & 1 ? "x" : "-"
+      return out
+    }
+    let out = (entry.isLink ? "l" : entry.isDir ? "d" : "-") + triple((bits >> 6) & 7) + triple((bits >> 3) & 7) + triple(bits & 7)
+    if (bits & 2048) {
+      out = out.slice(0, 3) + (out.charAt(3) === "x" ? "s" : "S") + out.slice(4)
+    }
+    if (bits & 1024) {
+      out = out.slice(0, 6) + (out.charAt(6) === "x" ? "s" : "S") + out.slice(7)
+    }
+    if (bits & 512) {
+      out = out.slice(0, 9) + (out.charAt(9) === "x" ? "t" : "T") + out.slice(10)
+    }
+    return out
+  }
+
+  function linemodeText(entry, basePath, mode) {
+    if (!entry || mode.length === 0 || mode === "none") {
+      return ""
+    }
+    if (mode === "mtime") {
+      return root.formatMtime(entry.mtime)
+    }
+    if (mode === "permissions") {
+      return root.permissionText(entry)
+    }
+    if (mode === "owner") {
+      return entry.owner + ":" + entry.group
+    }
+    if (mode === "size") {
+      if (!entry.isDir) {
+        return root.humanSize(entry.size)
+      }
+      const path = basePath.length > 0 ? root.childPath(basePath, entry.name) : ""
+      const count = root.countCache[path]
+      if (count === undefined) {
+        return ""
+      }
+      return count < 0 ? "?" : "" + count
+    }
+    return ""
+  }
+
+  function setSortKey(key) {
+    let field = ""
+    if (key === "n" || key === "N") {
+      field = "name"
+    } else if (key === "m" || key === "M") {
+      field = "mtime"
+    } else if (key === "s" || key === "S") {
+      field = "size"
+    } else if (key === "e" || key === "E") {
+      field = "ext"
+    }
+    if (field.length === 0) {
+      return false
+    }
+    root.sortField = field
+    root.sortReverse = key === "N" || key === "M" || key === "S" || key === "E"
+    root.applySort()
+    return true
+  }
+
+  function setLinemodeKey(key) {
+    let mode = ""
+    if (key === "s") {
+      mode = "size"
+    } else if (key === "m") {
+      mode = "mtime"
+    } else if (key === "p") {
+      mode = "permissions"
+    } else if (key === "o") {
+      mode = "owner"
+    } else if (key === "n") {
+      mode = "none"
+    }
+    if (mode.length === 0) {
+      return false
+    }
+    root.linemode = mode
+    root.countQueue = []
+    if (mode === "size") {
+      root.requestVisibleCounts()
+    }
+    return true
+  }
+
+  function requestVisibleCounts() {
+    if (!root.open || root.linemode !== "size") {
+      return
+    }
+    const start = currentColumn.firstVisible
+    const end = Math.min(root.currentEntries.length, start + currentColumn.visibleCount)
+    for (let i = start; i < end; i++) {
+      const entry = root.currentEntries[i]
+      if (!entry || !entry.isDir || !root.isEntryReadable(entry)) {
+        continue
+      }
+      const path = root.childPath(root.currentPath, entry.name)
+      if (root.countCache[path] !== undefined || root.countQueue.indexOf(path) >= 0) {
+        continue
+      }
+      if (root.countQueue.length >= 64) {
+        break
+      }
+      root.countQueue.push(path)
+    }
+    root.pumpCount()
+  }
+
+  function pumpCount() {
+    if (root.countBusy || root.countQueue.length === 0 || root.linemode !== "size") {
+      return
+    }
+    const path = root.countQueue.shift()
+    root.countBusy = true
+    countProc.job = path
+    countProc.command = ["find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."]
+    countProc.running = true
+  }
+
+  function finishCount(code, text) {
+    const path = countProc.job
+    countProc.job = ""
+    root.countBusy = false
+    if (path) {
+      const next = {}
+      for (const key in root.countCache) {
+        next[key] = root.countCache[key]
+      }
+      next[path] = code === 0 ? text.length : -1
+      root.countCache = next
+    }
+    if (root.linemode === "size") {
+      root.requestVisibleCounts()
+    }
+  }
+
   function hexChannel(value) {
     const text = value.toString(16)
     return text.length < 2 ? "0" + text : text
@@ -1043,6 +1354,7 @@ PanelBase {
   }
 
   function deliver(role, path, listing) {
+    listing = root.sortedListing(listing)
     if (role === "current") {
       if (path !== root.currentPath) {
         return
@@ -1075,7 +1387,9 @@ PanelBase {
     }
     const listing = {
       entries: entries,
-      denied: denied
+      denied: denied,
+      field: root.sortField,
+      reverse: root.sortReverse
     }
     root.cache[job.path] = listing
     root.lastReadMs = ms
@@ -1368,6 +1682,64 @@ PanelBase {
     root.searchOriginY = 0
   }
 
+  function handleKey(text, ctrl, key) {
+    if (root.motionPending && text !== "g") {
+      root.clearMotion()
+    }
+    if (root.pendingPrefix.length > 0) {
+      const prefix = root.pendingPrefix
+      root.pendingPrefix = ""
+      if (prefix === "sort") {
+        root.setSortKey(text)
+      } else {
+        root.setLinemodeKey(text)
+      }
+      return true
+    }
+    if (ctrl && key === Qt.Key_D) {
+      root.moveHalfPage(1)
+    } else if (ctrl && key === Qt.Key_U) {
+      root.moveHalfPage(-1)
+    } else if (text === "g") {
+      root.pressG()
+    } else if (text === "G") {
+      root.goLast()
+    } else if (text === "j" || key === Qt.Key_Down) {
+      root.moveSelection(1)
+    } else if (text === "k" || key === Qt.Key_Up) {
+      root.moveSelection(-1)
+    } else if (text === "l" || key === Qt.Key_Right) {
+      root.enterSelected()
+    } else if (text === "h" || key === Qt.Key_Left) {
+      root.goParent()
+    } else if (text === "~") {
+      root.goHome()
+    } else if (text === "-") {
+      root.goPrevious()
+    } else if (text === ".") {
+      root.toggleHidden()
+    } else if (text === "/") {
+      root.beginSearch()
+    } else if (text === ",") {
+      root.pendingPrefix = "sort"
+    } else if (text === "m") {
+      root.pendingPrefix = "linemode"
+    } else if (text === "n") {
+      if (!root.stepSearch(1)) {
+        return false
+      }
+    } else if (text === "N") {
+      if (!root.stepSearch(-1)) {
+        return false
+      }
+    } else if (text === "q") {
+      Panels.close()
+    } else {
+      return false
+    }
+    return true
+  }
+
   function visibleNames() {
     const out = []
     const start = currentColumn.firstVisible
@@ -1401,6 +1773,11 @@ PanelBase {
       hidden: root.showHidden,
       previousPath: root.previousPath,
       motionPending: root.motionPending,
+      sort: root.sortField,
+      sortReverse: root.sortReverse,
+      sortLabel: root.sortLabel(),
+      linemode: root.linemode,
+      pendingPrefix: root.pendingPrefix,
       searchOpen: root.searchOpen,
       searchQuery: root.searchQuery,
       searchMatches: root.searchMatches,
@@ -1494,6 +1871,47 @@ PanelBase {
     return root.showHidden
   }
 
+  function testSort(key) {
+    return root.setSortKey(key)
+  }
+
+  function testLinemode(key) {
+    return root.setLinemodeKey(key)
+  }
+
+  function testKey(text) {
+    return root.handleKey(text, false, 0)
+  }
+
+  function testRow(index, column) {
+    const target = column ? column : "current"
+    let entries = root.currentEntries
+    let basePath = root.currentPath
+    if (target === "parent") {
+      entries = root.parentEntries
+      basePath = root.parentOf(root.currentPath)
+    } else if (target === "preview") {
+      entries = root.previewEntries
+      basePath = root.previewPath
+    }
+    const entry = entries[index]
+    if (!entry) {
+      return null
+    }
+    return {
+      column: target,
+      index: index,
+      name: entry.name,
+      kind: entry.isDir ? "dir" : "file",
+      isLink: entry.isLink,
+      linemode: target === "current" ? root.linemodeText(entry, basePath, root.linemode) : "",
+      size: entry.size,
+      mtime: entry.mtime,
+      mode: root.permissionText(entry),
+      owner: entry.owner + ":" + entry.group
+    }
+  }
+
   function testSearch(query) {
     if (!root.searchOpen) {
       root.beginSearch()
@@ -1531,50 +1949,23 @@ PanelBase {
 
   onSelectedChanged: root.schedulePreview()
 
+  Connections {
+    target: currentColumn
+
+    function onFirstVisibleChanged() {
+      root.requestVisibleCounts()
+    }
+
+    function onVisibleCountChanged() {
+      root.requestVisibleCounts()
+    }
+  }
+
   onKeyPressed: event => {
-    const text = event.text
     const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-    if (root.motionPending && text !== "g") {
-      root.clearMotion()
+    if (root.handleKey(event.text, ctrl, event.key)) {
+      event.accepted = true
     }
-    if (ctrl && event.key === Qt.Key_D) {
-      root.moveHalfPage(1)
-    } else if (ctrl && event.key === Qt.Key_U) {
-      root.moveHalfPage(-1)
-    } else if (text === "g") {
-      root.pressG()
-    } else if (text === "G") {
-      root.goLast()
-    } else if (text === "j" || event.key === Qt.Key_Down) {
-      root.moveSelection(1)
-    } else if (text === "k" || event.key === Qt.Key_Up) {
-      root.moveSelection(-1)
-    } else if (text === "l" || event.key === Qt.Key_Right) {
-      root.enterSelected()
-    } else if (text === "h" || event.key === Qt.Key_Left) {
-      root.goParent()
-    } else if (text === "~") {
-      root.goHome()
-    } else if (text === "-") {
-      root.goPrevious()
-    } else if (text === ".") {
-      root.toggleHidden()
-    } else if (text === "/") {
-      root.beginSearch()
-    } else if (text === "n") {
-      if (!root.stepSearch(1)) {
-        return
-      }
-    } else if (text === "N") {
-      if (!root.stepSearch(-1)) {
-        return
-      }
-    } else if (text === "q") {
-      Panels.close()
-    } else {
-      return
-    }
-    event.accepted = true
   }
 
   Timer {
@@ -1611,6 +2002,23 @@ PanelBase {
     onTriggered: if (!root.open) {
       root.removePreviewTemp(true)
     }
+  }
+
+  Process {
+    id: countProc
+
+    property string job: ""
+
+    running: false
+    stdout: StdioCollector {
+      id: countOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishCount(code, countOut.text)
   }
 
   Process {
@@ -1851,6 +2259,9 @@ PanelBase {
           cursor: root.selected
           clickable: true
           highlightQuery: root.searchQuery
+          linemode: root.linemode
+          basePath: root.currentPath
+          headerLabel: root.sortLabel()
           emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
           onRowClicked: index => {
             root.selected = index
@@ -2010,10 +2421,14 @@ PanelBase {
     property bool clickable: false
     property string emptyText: ""
     property string highlightQuery: ""
+    property string linemode: ""
+    property string basePath: ""
+    property string headerLabel: ""
     signal rowClicked(int index)
     signal rowActivated(int index)
 
     readonly property int rowHeight: root.rowHeight
+    readonly property int headerHeight: headerLabel.length > 0 ? Math.round(20 * Theme.scale) : 0
     readonly property int count: entries ? entries.length : 0
     readonly property int viewportRows: Math.max(1, Math.floor(view.height / rowHeight))
     readonly property int firstVisible: Math.max(0, Math.floor(view.contentY / rowHeight) - 2)
@@ -2064,12 +2479,35 @@ PanelBase {
       return out + column.escapeHtml(name.slice(position))
     }
 
+    function lineText(entry) {
+      if (!entry || column.linemode.length === 0) {
+        return ""
+      }
+      return root.linemodeText(entry, column.basePath, column.linemode)
+    }
+
     clip: true
+
+    Text {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.leftMargin: Math.round(10 * Theme.scale)
+      anchors.rightMargin: Math.round(8 * Theme.scale)
+      height: column.headerHeight
+      visible: column.headerHeight > 0
+      text: column.headerLabel
+      color: Theme.overlay
+      font.family: Theme.fontFamily
+      font.pixelSize: Theme.fontSizeSmall
+      font.bold: true
+      verticalAlignment: Text.AlignVCenter
+    }
 
     Flickable {
       id: view
 
       anchors.fill: parent
+      anchors.topMargin: column.headerHeight
       contentWidth: width
       contentHeight: column.count * column.rowHeight
       boundsBehavior: Flickable.StopAtBounds
@@ -2101,8 +2539,8 @@ PanelBase {
           Text {
             anchors.left: parent.left
             anchors.leftMargin: Math.round(10 * Theme.scale)
-            anchors.right: parent.right
-            anchors.rightMargin: Math.round(8 * Theme.scale)
+            anchors.right: lineField.visible ? lineField.left : parent.right
+            anchors.rightMargin: lineField.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
             text: rowItem.entry ? column.rowText(rowItem.entry.name) + (rowItem.entry.isLink ? " →" : "") : ""
             textFormat: column.highlightQuery.length > 0 ? Text.StyledText : Text.PlainText
@@ -2110,6 +2548,22 @@ PanelBase {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
             elide: Text.ElideRight
+          }
+
+          Text {
+            id: lineField
+
+            anchors.right: parent.right
+            anchors.rightMargin: Math.round(8 * Theme.scale)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, Math.round(parent.width * 0.55))
+            text: column.lineText(rowItem.entry)
+            visible: text.length > 0
+            color: Theme.overlay
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSmall
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideLeft
           }
 
           MouseArea {

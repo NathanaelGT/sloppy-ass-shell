@@ -1216,6 +1216,56 @@ ShellRoot {
       return panel.testSearchStep(direction)
     }
 
+    function explorerSort(key: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testSort(key)
+    }
+
+    function explorerLinemode(mode: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testLinemode(mode)
+    }
+
+    function explorerKey(text: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testKey(text)
+    }
+
+    function explorerRow(index: int, column: string): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return "{\"enabled\":true,\"found\":false}"
+      }
+      const row = panel.testRow(index, column ? column : "current")
+      if (!row) {
+        return "{\"enabled\":true,\"found\":false}"
+      }
+      row.enabled = true
+      row.found = true
+      return JSON.stringify(row)
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"
