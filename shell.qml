@@ -1343,6 +1343,50 @@ ShellRoot {
       return panel.testBookmarkJump(number)
     }
 
+    function explorerActionOpen(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testActionOpen()
+    }
+
+    function explorerActionMove(delta: int): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testActionMove(delta)
+    }
+
+    function explorerActionRun(letter: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testActionRun(letter)
+    }
+
+    function explorerActionClose(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testActionClose()
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"

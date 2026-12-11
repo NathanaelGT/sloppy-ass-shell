@@ -170,6 +170,22 @@ Normal-mode keys; while it is open every key is consumed. State lives in
 `~/.local/state/quickshell/explorer.json` (`{"slots":[...]}`), written on
 change; delete the file to reseed F1 with `~/dev` on the next start.
 
+Path actions: Enter on any row (file or directory) opens a modal overlay
+listing the six actions with their letters and the selection on the first;
+`j`/`k` move it, Enter runs the selected action, Esc closes only the overlay,
+and a letter runs that action at once. While it is open every key is
+consumed. `test explorerActionOpen` mirrors Enter,
+`test explorerActionMove <±1>` mirrors `j`/`k`, `test explorerActionClose`
+mirrors Esc, and `test explorerActionRun <letter>` runs the action through
+the same path as the overlay (REAL: `c`, `t`, `o`, `v` and `s` launch
+windows — announce first and close them afterwards — `y` overwrites the
+clipboard). Every action closes the Explorer. `explorerState` adds
+`actionOpen`, `actionSelection`, `actionPath`, `actionLetters` and
+`actionLabels`. Actions run from argument arrays (no shell): `c` is
+`code <path>`, `t` is `kitty -d <dir>`, `o` is `xdg-open <path>`, `y` is
+`wl-copy <path>`, `v` is `kitty -d <dir> -e nvim <path>`, `s` is
+`strata <dir>`; `dir` is the selected directory or a file's parent.
+
 ## Dashboard
 
 `test dashState` dumps players (identity/playing), the manual pick

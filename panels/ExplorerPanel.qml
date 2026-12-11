@@ -17,7 +17,7 @@ PanelBase {
   exclusiveFocus: true
   forceKeyboard: root.open
   typingActive: root.searchOpen
-  popupOpen: root.bookmarkOpen
+  popupOpen: root.bookmarkOpen || root.actionOpen
 
   readonly property string homeBase: Quickshell.env("HOME") || ""
   readonly property string homeDir: root.homeBase + "/dev"
@@ -91,6 +91,34 @@ PanelBase {
   property string pendingPrefix: ""
   property bool bookmarkOpen: false
   property int bookmarkSelection: 0
+  property bool actionOpen: false
+  property int actionSelection: 0
+  readonly property var pathActions: [
+    {
+      letter: "c",
+      label: "Open in VS Code"
+    },
+    {
+      letter: "t",
+      label: "Kitty terminal here"
+    },
+    {
+      letter: "o",
+      label: "Open with default app"
+    },
+    {
+      letter: "y",
+      label: "Copy path"
+    },
+    {
+      letter: "v",
+      label: "Edit in nvim"
+    },
+    {
+      letter: "s",
+      label: "Open in Strata"
+    }
+  ]
   property string flashText: ""
   property var countCache: ({})
   property var countQueue: []
@@ -446,6 +474,8 @@ PanelBase {
     root.pendingPrefix = ""
     root.bookmarkOpen = false
     root.bookmarkSelection = 0
+    root.actionOpen = false
+    root.actionSelection = 0
     root.flashText = ""
     root.countCache = ({})
     root.countQueue = []
@@ -1078,9 +1108,13 @@ PanelBase {
   }
 
   function openBookmarkOverlay() {
+    if (root.actionOpen) {
+      return false
+    }
     root.bookmarkOpen = true
     root.bookmarkSelection = 0
     Bookmarks.refreshExistence()
+    return true
   }
 
   function closeBookmarkOverlay() {
@@ -1101,7 +1135,7 @@ PanelBase {
     } else {
       root.closeBookmarkOverlay()
     }
-    return true
+    return root.bookmarkOpen === value
   }
 
   function moveBookmarkSelection(delta) {
@@ -1133,6 +1167,104 @@ PanelBase {
       return false
     }
     return Bookmarks.removeAt(root.bookmarkSelection)
+  }
+
+  function actionTarget() {
+    const entry = root.selectedEntry()
+    return entry ? root.childPath(root.currentPath, entry.name) : ""
+  }
+
+  function openActionOverlay() {
+    const entry = root.selectedEntry()
+    if (!entry || root.bookmarkOpen) {
+      return false
+    }
+    root.actionOpen = true
+    root.actionSelection = 0
+    return true
+  }
+
+  function closeActionOverlay() {
+    if (!root.actionOpen) {
+      return false
+    }
+    root.actionOpen = false
+    root.disarmExitClose()
+    return true
+  }
+
+  function moveActionSelection(delta) {
+    if (!root.actionOpen) {
+      return false
+    }
+    const next = Math.max(0, Math.min(root.pathActions.length - 1, root.actionSelection + delta))
+    if (next === root.actionSelection) {
+      return false
+    }
+    root.actionSelection = next
+    return true
+  }
+
+  function actionArgv(letter) {
+    const entry = root.selectedEntry()
+    if (!entry) {
+      return null
+    }
+    const path = root.childPath(root.currentPath, entry.name)
+    const dir = entry.isDir ? path : root.parentOf(path)
+    if (letter === "c") {
+      return ["code", path]
+    }
+    if (letter === "t") {
+      return ["kitty", "-d", dir]
+    }
+    if (letter === "o") {
+      return ["xdg-open", path]
+    }
+    if (letter === "y") {
+      return ["wl-copy", path]
+    }
+    if (letter === "v") {
+      return ["kitty", "-d", dir, "-e", "nvim", path]
+    }
+    if (letter === "s") {
+      return ["strata", dir]
+    }
+    return null
+  }
+
+  function runAction(letter) {
+    const argv = root.actionArgv(letter)
+    if (!argv) {
+      return false
+    }
+    root.actionOpen = false
+    Quickshell.execDetached(argv)
+    Panels.close()
+    return true
+  }
+
+  function handleActionKey(text, key) {
+    if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      const current = root.pathActions[root.actionSelection]
+      if (current) {
+        root.runAction(current.letter)
+      }
+    } else if (text === "j" || key === Qt.Key_Down) {
+      root.moveActionSelection(1)
+    } else if (text === "k" || key === Qt.Key_Up) {
+      root.moveActionSelection(-1)
+    } else if (key === Qt.Key_Escape) {
+      root.closeActionOverlay()
+    } else if (text.length === 1) {
+      for (let i = 0; i < root.pathActions.length; i++) {
+        if (root.pathActions[i].letter === text) {
+          root.runAction(text)
+          break
+        }
+      }
+    }
+    return true
   }
 
   function showBookmarkMissing(path) {
@@ -1811,6 +1943,9 @@ PanelBase {
   }
 
   function handleKey(text, ctrl, key) {
+    if (root.actionOpen) {
+      return root.handleActionKey(text, key)
+    }
     if (root.bookmarkOpen) {
       return root.handleBookmarkKey(text, key)
     }
@@ -1833,6 +1968,8 @@ PanelBase {
       root.moveHalfPage(-1)
     } else if (key >= Qt.Key_F1 && key <= Qt.Key_F12) {
       root.jumpToBookmark(key - Qt.Key_F1 + 1)
+    } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      root.openActionOverlay()
     } else if (text === "g") {
       root.pressG()
     } else if (text === "G") {
@@ -1917,6 +2054,11 @@ PanelBase {
       pendingPrefix: root.pendingPrefix,
       bookmarkOpen: root.bookmarkOpen,
       bookmarkSelection: root.bookmarkSelection,
+      actionOpen: root.actionOpen,
+      actionSelection: root.actionSelection,
+      actionPath: root.actionTarget(),
+      actionLetters: root.pathActions.map(action => action.letter),
+      actionLabels: root.pathActions.map(action => action.label),
       flash: root.flashText,
       searchOpen: root.searchOpen,
       searchQuery: root.searchQuery,
@@ -2041,6 +2183,22 @@ PanelBase {
 
   function testBookmarkJump(number) {
     return root.jumpToBookmark(number)
+  }
+
+  function testActionOpen() {
+    return root.openActionOverlay()
+  }
+
+  function testActionMove(delta) {
+    return root.moveActionSelection(delta)
+  }
+
+  function testActionRun(letter) {
+    return root.runAction(letter)
+  }
+
+  function testActionClose() {
+    return root.closeActionOverlay()
   }
 
   function testKey(text) {
@@ -2716,6 +2874,109 @@ PanelBase {
               font.family: Theme.fontFamily
               font.pixelSize: Theme.fontSizeSmall
               elide: Text.ElideMiddle
+            }
+          }
+        }
+      }
+    }
+
+    Rectangle {
+      id: actionScrim
+
+      anchors.fill: parent
+      visible: root.actionOpen
+      color: Qt.rgba(0, 0, 0, 0.55)
+
+      MouseArea {
+        anchors.fill: parent
+      }
+    }
+
+    Rectangle {
+      id: actionCard
+
+      anchors.centerIn: parent
+      visible: root.actionOpen
+      width: Math.min(parent.width - Math.round(80 * Theme.scale), Math.round(480 * Theme.scale))
+      height: actionBody.height + Math.round(24 * Theme.scale)
+      radius: Theme.rowRadius
+      color: Theme.surface
+      border.width: Math.round(1 * Theme.scale)
+      border.color: Theme.surfaceHigher
+
+      Column {
+        id: actionBody
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.margins: Math.round(12 * Theme.scale)
+        spacing: Math.round(2 * Theme.scale)
+
+        Text {
+          width: parent.width
+          text: "Path actions"
+          color: Theme.text
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSize
+          font.weight: Font.Medium
+        }
+
+        Text {
+          width: parent.width
+          text: root.actionTarget()
+          color: Theme.subtext
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSizeSmall
+          elide: Text.ElideMiddle
+        }
+
+        Text {
+          width: parent.width
+          text: "j/k move · Enter run · Esc close"
+          color: Theme.overlay
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSizeSmall
+        }
+
+        Repeater {
+          model: root.pathActions
+
+          delegate: Rectangle {
+            id: actionRow
+
+            required property var modelData
+            required property int index
+
+            width: actionBody.width
+            height: root.rowHeight
+            radius: Theme.rowRadius
+            color: actionRow.index === root.actionSelection ? Theme.surfaceHigh : "transparent"
+
+            Text {
+              id: actionLetter
+
+              anchors.left: parent.left
+              anchors.leftMargin: Math.round(10 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.round(24 * Theme.scale)
+              text: actionRow.modelData.letter
+              color: Theme.yellow
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              font.weight: Font.Medium
+            }
+
+            Text {
+              anchors.left: actionLetter.right
+              anchors.right: parent.right
+              anchors.rightMargin: Math.round(10 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              text: actionRow.modelData.label
+              color: Theme.text
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              elide: Text.ElideRight
             }
           }
         }
