@@ -28,6 +28,17 @@ ShellRoot {
     Quickshell.execDetached(["notify-send", "-a", "opencode", "-u", urgency, title, body])
   }
 
+  function explorerCall(callback) {
+    if (!TestDriver.active) {
+      return null
+    }
+    const panel = TestDriver.panel("explorer")
+    if (!panel || !panel.open) {
+      return null
+    }
+    return callback(panel)
+  }
+
   Connections {
     target: Quickshell
 
@@ -1053,211 +1064,87 @@ ShellRoot {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"
       }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
+      const state = root.explorerCall(panel => panel.testState())
+      if (!state) {
         return "{\"enabled\":true,\"open\":false}"
       }
-      const state = panel.testState()
       state.enabled = true
       return JSON.stringify(state)
     }
 
     function explorerMove(delta: int): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testMove(delta)
+      return root.explorerCall(panel => panel.testMove(delta)) === true
     }
 
     function explorerSelect(name: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testSelect(name)
+      return root.explorerCall(panel => panel.testSelect(name)) === true
     }
 
     function explorerEnter(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testEnter()
+      return root.explorerCall(panel => panel.testEnter()) === true
     }
 
     function explorerLeave(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testLeave()
+      return root.explorerCall(panel => panel.testLeave()) === true
     }
 
     function explorerScrollEnd(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testScrollEnd()
+      return root.explorerCall(panel => panel.testScrollEnd()) === true
     }
 
     function explorerNavigate(path: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testNavigate(path)
+      return root.explorerCall(panel => panel.testNavigate(path)) === true
     }
 
     function explorerMotion(name: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testMotion(name)
+      return root.explorerCall(panel => panel.testMotion(name)) === true
     }
 
     function explorerHome(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testHome()
+      return root.explorerCall(panel => panel.testHome()) === true
     }
 
     function explorerBack(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBack()
+      return root.explorerCall(panel => panel.testBack()) === true
     }
 
     function explorerHidden(value: bool): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testHidden(value)
+      return root.explorerCall(panel => panel.testHidden(value)) === true
     }
 
     function explorerSearch(query: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testSearch(query)
+      return root.explorerCall(panel => panel.testSearch(query)) === true
     }
 
     function explorerSearchCommit(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testSearchCommit()
+      return root.explorerCall(panel => panel.testSearchCommit()) === true
     }
 
     function explorerSearchCancel(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testSearchCancel()
+      return root.explorerCall(panel => panel.testSearchCancel()) === true
     }
 
     function explorerSearchStep(direction: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testSearchStep(direction)
+      return root.explorerCall(panel => panel.testSearchStep(direction)) === true
     }
 
     function explorerSort(key: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testSort(key)
+      return root.explorerCall(panel => panel.testSort(key)) === true
     }
 
     function explorerLinemode(mode: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testLinemode(mode)
+      return root.explorerCall(panel => panel.testLinemode(mode)) === true
     }
 
     function explorerKey(text: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testKey(text)
+      return root.explorerCall(panel => panel.testKey(text)) === true
     }
 
     function explorerRow(index: int, column: string): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"
       }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return "{\"enabled\":true,\"found\":false}"
-      }
-      const row = panel.testRow(index, column ? column : "current")
+      const row = root.explorerCall(panel => panel.testRow(index, column ? column : "current"))
       if (!row) {
         return "{\"enabled\":true,\"found\":false}"
       }
@@ -1278,113 +1165,43 @@ ShellRoot {
     }
 
     function explorerBookmark(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBookmark()
+      return root.explorerCall(panel => panel.testBookmark()) === true
     }
 
     function explorerBookmarkOverlay(value: bool): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBookmarkOverlay(value)
+      return root.explorerCall(panel => panel.testBookmarkOverlay(value)) === true
     }
 
     function explorerBookmarkMove(delta: int): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBookmarkMove(delta)
+      return root.explorerCall(panel => panel.testBookmarkMove(delta)) === true
     }
 
     function explorerBookmarkReorder(delta: int): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBookmarkReorder(delta)
+      return root.explorerCall(panel => panel.testBookmarkReorder(delta)) === true
     }
 
     function explorerBookmarkDelete(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBookmarkDelete()
+      return root.explorerCall(panel => panel.testBookmarkDelete()) === true
     }
 
     function explorerBookmarkJump(number: int): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testBookmarkJump(number)
+      return root.explorerCall(panel => panel.testBookmarkJump(number)) === true
     }
 
     function explorerActionOpen(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testActionOpen()
+      return root.explorerCall(panel => panel.testActionOpen()) === true
     }
 
     function explorerActionMove(delta: int): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testActionMove(delta)
+      return root.explorerCall(panel => panel.testActionMove(delta)) === true
     }
 
     function explorerActionRun(letter: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testActionRun(letter)
+      return root.explorerCall(panel => panel.testActionRun(letter)) === true
     }
 
     function explorerActionClose(): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      const panel = TestDriver.panel("explorer")
-      if (!panel || !panel.open) {
-        return false
-      }
-      return panel.testActionClose()
+      return root.explorerCall(panel => panel.testActionClose()) === true
     }
 
     function musicState(): string {

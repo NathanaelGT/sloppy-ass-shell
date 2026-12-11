@@ -161,7 +161,7 @@ PanelWindow {
   readonly property int cornerRadius: attached ? Math.min(Theme.cardRadius, edge) : Theme.cardRadius
   readonly property int headerHeight: headerColumn.implicitHeight
   property int fixedCardHeight: 0
-  property int cardHeight: fixedCardHeight > 0 ? fixedCardHeight : Math.min(bodyColumn.implicitHeight + (root.headerHeight > 0 ? root.headerHeight + Theme.gap : 0) + contentPad + contentOuterPad + contentInset, maxCardHeight)
+  property int cardHeight: fixedCardHeight > 0 ? Math.min(fixedCardHeight, maxCardHeight) : Math.min(bodyColumn.implicitHeight + (root.headerHeight > 0 ? root.headerHeight + Theme.gap : 0) + contentPad + contentOuterPad + contentInset, maxCardHeight)
 
   Behavior on cardHeight {
     enabled: root.animateCardHeight && root.geometrySettled

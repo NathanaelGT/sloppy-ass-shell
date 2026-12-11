@@ -77,7 +77,8 @@ Hand-written Quickshell 0.3.2 config. NixOS, Hyprland, Catppuccin Mocha, `Theme.
 - Interaction convention: left-click opens, right-click performs the same action immediately,
   middle-click restarts the backing service, wheel steps 5 % on the bar and 1 % inside a menu.
   Exceptions: the power menu's destructive rows ignore right-click (Lock right-clicks instantly);
-  the bar clock's right-click toggles the alt-time display instead of opening the dashboard.
+  the bar clock's right-click toggles the alt-time display instead of opening the dashboard; the
+  Explorer's rows take no right/middle-click action (spec:61).
 - All menus are built on `panels/PanelBase.qml` — knobs and the MouseArea.onWheel constraint:
   docs/adr/0016.
 - `Behavior` animation properties (`duration`, `easing.type`) freeze after the Behavior's first

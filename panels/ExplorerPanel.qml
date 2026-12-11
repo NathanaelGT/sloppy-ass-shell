@@ -12,15 +12,17 @@ PanelBase {
   align: "center"
   vertical: "center"
   attached: false
-  cardWidth: modelData ? Math.round(modelData.width * 0.6) : 1152
-  fixedCardHeight: modelData ? Math.round(modelData.height * 0.6) : 648
+  readonly property int cardOuterWidth: modelData ? Math.round(modelData.width * 0.6) : 1152
+  readonly property int cardOuterHeight: modelData ? Math.round(modelData.height * 0.6) : 648
+  cardWidth: root.cardOuterWidth - root.shadowPad * 2
+  fixedCardHeight: root.cardOuterHeight - root.shadowPad * 2
   exclusiveFocus: true
   forceKeyboard: root.open
   typingActive: root.searchOpen
   popupOpen: root.bookmarkOpen || root.actionOpen
 
-  readonly property string homeBase: Quickshell.env("HOME") || ""
-  readonly property string homeDir: root.homeBase + "/dev"
+  readonly property string homeRoot: Quickshell.env("HOME") || ""
+  readonly property string startDir: root.homeRoot + "/dev"
   readonly property int rowHeight: Math.round(24 * Theme.scale)
   readonly property string padZeros: "000000000000"
 
@@ -29,6 +31,10 @@ PanelBase {
   property bool currentDenied: false
   property bool loadingCurrent: false
   property bool slowRead: false
+  property bool loadingParent: false
+  property bool slowParent: false
+  property bool loadingPreview: false
+  property bool slowPreview: false
   property int selected: -1
   property var parentEntries: []
   property string previewPath: ""
@@ -70,12 +76,15 @@ PanelBase {
   property int buildMs: 0
   property int sortMs: 0
   property var parseJob: null
+  property var linkJob: null
   property string parseText: ""
   property int parsePos: 0
   property var parseEntries: []
   property bool parseDenied: false
   property int parseReadMs: 0
   property var userNames: ({})
+  property var groupNames: ({})
+  property var selfGids: []
   property int selfUid: -1
   property bool searchOpen: false
   property string searchDraft: ""
@@ -96,27 +105,33 @@ PanelBase {
   readonly property var pathActions: [
     {
       letter: "c",
-      label: "Open in VS Code"
+      label: "Open in VS Code",
+      argv: (path, dir) => ["code", path]
     },
     {
       letter: "t",
-      label: "Kitty terminal here"
+      label: "Kitty terminal here",
+      argv: (path, dir) => ["kitty", "-d", dir]
     },
     {
       letter: "o",
-      label: "Open with default app"
+      label: "Open with default app",
+      argv: (path, dir) => ["xdg-open", path]
     },
     {
       letter: "y",
-      label: "Copy path"
+      label: "Copy path",
+      argv: (path, dir) => ["wl-copy", path]
     },
     {
       letter: "v",
-      label: "Edit in nvim"
+      label: "Edit in nvim",
+      argv: (path, dir) => ["kitty", "-d", dir, "-e", "nvim", path]
     },
     {
       letter: "s",
-      label: "Open in Strata"
+      label: "Open in Strata",
+      argv: (path, dir) => ["strata", dir]
     }
   ]
   property string flashText: ""
@@ -308,6 +323,7 @@ PanelBase {
           const isLink = type === "l"
           const isDir = isLink ? targetType === "d" : type === "d"
           const uid = parseInt(text.slice(t6 + 1, t7))
+          const gid = parseInt(text.slice(t7 + 1, t8))
           const key = root.sortKey(name, isDir)
           entries.push({
             name: name,
@@ -318,7 +334,8 @@ PanelBase {
             targetType: targetType,
             linkTarget: linkTarget,
             uid: uid,
-            group: text.slice(t7 + 1, t8),
+            gid: gid,
+            group: root.groupName(gid),
             size: parseInt(text.slice(t3 + 1, t4)),
             mtime: parseFloat(text.slice(t4 + 1, t5)),
             mode: text.slice(t5 + 1, t6),
@@ -348,15 +365,86 @@ PanelBase {
     root.parseText = ""
     root.parseJob = null
     root.parseEntries = []
-    root.finishRead(job, entries, denied, ms)
+    root.finishParse(job, entries, denied, ms)
+  }
+
+  function finishParse(job, entries, denied, ms) {
+    let links = false
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].isLink && !entries[i].broken) {
+        links = true
+        break
+      }
+    }
+    if (!links) {
+      root.finishRead(job, entries, denied, ms)
+      return
+    }
+    root.linkJob = {
+      job: job,
+      entries: entries,
+      denied: denied,
+      ms: ms
+    }
+    linkProc.command = ["find", "-L", job.path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%m\t%U\t%G\t%f\n"]
+    linkProc.running = true
+  }
+
+  function applyLinkTargets(entries, text) {
+    const targets = {}
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (line.length === 0) {
+        continue
+      }
+      const t1 = line.indexOf("\t")
+      const t2 = t1 < 0 ? -1 : line.indexOf("\t", t1 + 1)
+      const t3 = t2 < 0 ? -1 : line.indexOf("\t", t2 + 1)
+      const t4 = t3 < 0 ? -1 : line.indexOf("\t", t3 + 1)
+      if (t4 < 0) {
+        continue
+      }
+      if (line.slice(0, t1) === "l") {
+        continue
+      }
+      targets[line.slice(t4 + 1)] = {
+        mode: line.slice(t1 + 1, t2),
+        uid: parseInt(line.slice(t2 + 1, t3)),
+        gid: parseInt(line.slice(t3 + 1, t4))
+      }
+    }
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      const target = targets[entry.name]
+      if (entry.isLink && !entry.broken && target) {
+        entry.targetMode = target.mode
+        entry.targetUid = target.uid
+        entry.targetGid = target.gid
+      }
+    }
+  }
+
+  function finishLinkPass(text) {
+    const pending = root.linkJob
+    root.linkJob = null
+    if (!pending) {
+      return
+    }
+    root.applyLinkTargets(pending.entries, text)
+    root.finishRead(pending.job, pending.entries, pending.denied, pending.ms)
   }
 
   function findCommand(path) {
-    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%g\t%f\n"]
+    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%G\t%f\n"]
   }
 
   function ownerName(uid) {
     return root.userNames[uid] || uid
+  }
+
+  function groupName(gid) {
+    return root.groupNames[gid] || gid
   }
 
   function parsePasswd(text) {
@@ -371,28 +459,83 @@ PanelBase {
     root.userNames = names
   }
 
+  function parseGroup(text) {
+    const names = {}
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      const parts = lines[i].split(":")
+      if (parts.length >= 3 && parts[0].length > 0) {
+        names[parts[2]] = parts[0]
+      }
+    }
+    root.groupNames = names
+  }
+
   function parseSelfStatus(text) {
     const lines = text.split("\n")
+    const gids = []
     for (let i = 0; i < lines.length; i++) {
       if (lines[i].indexOf("Uid:") === 0) {
         const parts = lines[i].split(/\s+/)
         if (parts.length >= 3) {
           root.selfUid = parseInt(parts[2])
         }
-        return
+      } else if (lines[i].indexOf("Gid:") === 0) {
+        const parts = lines[i].split(/\s+/)
+        if (parts.length >= 4) {
+          gids.push(parseInt(parts[3]))
+        }
+      } else if (lines[i].indexOf("Groups:") === 0) {
+        const parts = lines[i].slice(7).trim().split(/\s+/)
+        for (let j = 0; j < parts.length; j++) {
+          const gid = parseInt(parts[j])
+          if (!isNaN(gid)) {
+            gids.push(gid)
+          }
+        }
       }
     }
+    root.selfGids = gids
+  }
+
+  function entryPerms(entry) {
+    if (entry.isLink && entry.targetMode !== undefined) {
+      return {
+        mode: entry.targetMode,
+        uid: entry.targetUid,
+        gid: entry.targetGid
+      }
+    }
+    return {
+      mode: entry.mode,
+      uid: entry.uid,
+      gid: entry.gid
+    }
+  }
+
+  function entryClassBits(entry) {
+    const perms = root.entryPerms(entry)
+    const perm = parseInt(perms.mode, 8)
+    if (isNaN(perm)) {
+      return -1
+    }
+    if (perms.uid === root.selfUid) {
+      return (perm >> 6) & 7
+    }
+    if (root.selfGids.indexOf(perms.gid) >= 0) {
+      return (perm >> 3) & 7
+    }
+    return perm & 7
   }
 
   function isEntryReadable(entry) {
     if (!entry || !entry.isDir || root.selfUid === 0 || root.selfUid < 0) {
       return true
     }
-    const perm = parseInt(entry.mode, 8)
-    if (isNaN(perm)) {
+    const bits = root.entryClassBits(entry)
+    if (bits < 0) {
       return true
     }
-    const bits = entry.uid === root.selfUid ? (perm >> 6) & 7 : perm & 7
     return (bits & 5) === 5
   }
 
@@ -437,18 +580,22 @@ PanelBase {
     root.dragPath = path
   }
 
-  function endDrag() {
+  function clearDrag() {
     root.dragActive = false
     root.dragPath = ""
+  }
+
+  function endDrag() {
+    root.clearDrag()
     Panels.close()
   }
 
   function shortPath() {
-    if (root.homeBase.length > 0 && root.currentPath === root.homeBase) {
+    if (root.homeRoot.length > 0 && root.currentPath === root.homeRoot) {
       return "~"
     }
-    if (root.homeBase.length > 0 && root.currentPath.indexOf(root.homeBase + "/") === 0) {
-      return "~" + root.currentPath.slice(root.homeBase.length)
+    if (root.homeRoot.length > 0 && root.currentPath.indexOf(root.homeRoot + "/") === 0) {
+      return "~" + root.currentPath.slice(root.homeRoot.length)
     }
     return root.currentPath
   }
@@ -479,6 +626,12 @@ PanelBase {
     root.selected = -1
     root.loadingCurrent = false
     root.slowRead = false
+    root.loadingParent = false
+    root.slowParent = false
+    root.loadingPreview = false
+    root.slowPreview = false
+    parentSlowTimer.stop()
+    previewSlowTimer.stop()
     root.pendingSelectName = ""
     root.showHidden = true
     root.cursorMemory = ({})
@@ -607,6 +760,9 @@ PanelBase {
     if (path === root.currentPath) {
       root.parentEntries = []
       root.parentAll = []
+      root.loadingParent = false
+      root.slowParent = false
+      parentSlowTimer.stop()
       return
     }
     const hit = root.cache[path]
@@ -614,9 +770,15 @@ PanelBase {
       const listing = root.sortedListing(hit)
       root.parentAll = listing.entries
       root.parentEntries = root.filterEntries(listing.entries)
+      root.loadingParent = false
+      root.slowParent = false
+      parentSlowTimer.stop()
       parentColumn.reveal(root.parentIndex())
       return
     }
+    root.loadingParent = true
+    root.slowParent = false
+    parentSlowTimer.restart()
     root.enqueueRead(path, "parent")
   }
 
@@ -636,6 +798,9 @@ PanelBase {
     root.previewEntries = []
     root.previewAll = []
     root.previewPath = ""
+    root.loadingPreview = false
+    root.slowPreview = false
+    previewSlowTimer.stop()
   }
 
   function invalidatePreview() {
@@ -734,10 +899,16 @@ PanelBase {
       root.previewEntries = root.filterEntries(listing.entries)
       root.previewError = listing.denied ? "Permission denied" : ""
       root.previewReason = listing.denied ? "permission-denied" : ""
+      root.loadingPreview = false
+      root.slowPreview = false
+      previewSlowTimer.stop()
       return
     }
     root.previewEntries = []
     root.previewAll = []
+    root.loadingPreview = true
+    root.slowPreview = false
+    previewSlowTimer.restart()
     root.enqueueRead(path, "preview")
   }
 
@@ -781,7 +952,7 @@ PanelBase {
       if (job.entry.size > root.previewMaxBytes) {
         root.applyMeta(job, "")
       } else if (root.isImageName(job.entry.name) && root.previewMime.indexOf("image/") === 0) {
-        const source = root.fileUrl(job.path)
+        const source = root.fileUri(job.path)
         root.previewKind = "image"
         root.previewImagePath = job.path
         root.previewImageSource = "native"
@@ -915,14 +1086,6 @@ PanelBase {
     }
     Quickshell.execDetached(["rm", "-f", "--", root.previewTempPath])
     root.previewTempActive = false
-  }
-
-  function fileUrl(path) {
-    const parts = path.split("/")
-    for (let i = 0; i < parts.length; i++) {
-      parts[i] = encodeURIComponent(parts[i])
-    }
-    return "file://" + parts.join("/")
   }
 
   function countLines(text) {
@@ -1228,23 +1391,11 @@ PanelBase {
     }
     const path = root.childPath(root.currentPath, entry.name)
     const dir = entry.isDir ? path : root.parentOf(path)
-    if (letter === "c") {
-      return ["code", path]
-    }
-    if (letter === "t") {
-      return ["kitty", "-d", dir]
-    }
-    if (letter === "o") {
-      return ["xdg-open", path]
-    }
-    if (letter === "y") {
-      return ["wl-copy", path]
-    }
-    if (letter === "v") {
-      return ["kitty", "-d", dir, "-e", "nvim", path]
-    }
-    if (letter === "s") {
-      return ["strata", dir]
+    for (let i = 0; i < root.pathActions.length; i++) {
+      const action = root.pathActions[i]
+      if (action.letter === letter) {
+        return action.argv(path, dir)
+      }
     }
     return null
   }
@@ -1362,7 +1513,7 @@ PanelBase {
     const path = root.countQueue.shift()
     root.countBusy = true
     countProc.job = path
-    countProc.command = ["find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."]
+    countProc.command = ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."]
     countProc.running = true
   }
 
@@ -1640,12 +1791,18 @@ PanelBase {
       if (path === root.parentOf(root.currentPath)) {
         root.parentAll = listing.entries
         root.parentEntries = root.filterEntries(listing.entries)
+        root.loadingParent = false
+        root.slowParent = false
+        parentSlowTimer.stop()
         parentColumn.reveal(root.parentIndex())
       }
     } else if (role === "preview") {
       if (path === root.previewPath) {
         root.previewAll = listing.entries
         root.previewEntries = root.filterEntries(listing.entries)
+        root.loadingPreview = false
+        root.slowPreview = false
+        previewSlowTimer.stop()
         if (listing.denied) {
           root.previewError = "Permission denied"
           root.previewReason = "permission-denied"
@@ -1729,10 +1886,10 @@ PanelBase {
   }
 
   function goHome() {
-    if (root.homeBase.length === 0 || root.currentPath === root.homeBase) {
+    if (root.homeRoot.length === 0 || root.currentPath === root.homeRoot) {
       return false
     }
-    root.navigateTo(root.homeBase, "")
+    root.navigateTo(root.homeRoot, "")
     return true
   }
 
@@ -2060,6 +2217,10 @@ PanelBase {
       loading: root.loadingCurrent,
       slowRead: root.slowRead,
       spinnerVisible: root.loadingCurrent && root.slowRead,
+      parentSlow: root.slowParent,
+      parentSpinnerVisible: root.loadingParent && root.slowParent,
+      previewSlow: root.slowPreview,
+      previewSpinnerVisible: root.loadingPreview && root.slowPreview,
       denied: root.currentDenied,
       readMs: root.lastReadMs,
       buildMs: root.buildMs,
@@ -2281,14 +2442,13 @@ PanelBase {
 
   onOpened: {
     root.reset()
-    root.openAt(root.homeDir)
+    root.openAt(root.startDir)
     Bookmarks.refreshExistence()
   }
 
   onOpenChanged: {
     if (!root.open) {
-      root.dragActive = false
-      root.dragPath = ""
+      root.clearDrag()
       root.invalidatePreview()
       root.stopImageConvert()
     }
@@ -2346,6 +2506,26 @@ PanelBase {
     running: false
     onTriggered: if (root.loadingCurrent) {
       root.slowRead = true
+    }
+  }
+
+  Timer {
+    id: parentSlowTimer
+
+    interval: 150
+    running: false
+    onTriggered: if (root.loadingParent) {
+      root.slowParent = true
+    }
+  }
+
+  Timer {
+    id: previewSlowTimer
+
+    interval: 150
+    running: false
+    onTriggered: if (root.loadingPreview) {
+      root.slowPreview = true
     }
   }
 
@@ -2413,6 +2593,21 @@ PanelBase {
   }
 
   Process {
+    id: linkProc
+
+    running: false
+    stdout: StdioCollector {
+      id: linkOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishLinkPass(linkOut.text)
+  }
+
+  Process {
     id: mimeProc
 
     property var job: null
@@ -2469,6 +2664,13 @@ PanelBase {
     watchChanges: false
     printErrors: false
     onLoaded: root.parsePasswd(text())
+  }
+
+  FileView {
+    path: "/etc/group"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.parseGroup(text())
   }
 
   FileView {
@@ -2611,6 +2813,7 @@ PanelBase {
           height: parent.height
           entries: root.parentEntries
           cursor: root.parentIndex()
+          busy: root.loadingParent && root.slowParent
           emptyText: ""
         }
 
@@ -2640,7 +2843,12 @@ PanelBase {
           }
           onRowActivated: index => {
             root.selected = index
-            root.enterSelected()
+            const entry = root.selectedEntry()
+            if (entry && entry.isDir) {
+              root.enterSelected()
+            } else if (entry) {
+              root.openActionOverlay()
+            }
           }
         }
 
@@ -2665,6 +2873,7 @@ PanelBase {
             visible: root.previewKind === "dir"
             entries: root.previewEntries
             cursor: -1
+            busy: root.loadingPreview && root.slowPreview
             emptyText: ""
           }
 
@@ -2741,7 +2950,7 @@ PanelBase {
               id: previewImage
 
               anchors.fill: parent
-              source: root.previewImagePath.length > 0 ? root.fileUrl(root.previewImagePath) : ""
+              source: root.previewImagePath.length > 0 ? root.fileUri(root.previewImagePath) : ""
               fillMode: Image.PreserveAspectFit
               asynchronous: true
               cache: false
@@ -3043,6 +3252,7 @@ PanelBase {
     property string linemode: ""
     property string basePath: ""
     property string headerLabel: ""
+    property bool busy: false
     property var bookmarkNumber: null
     signal rowClicked(int index)
     signal rowActivated(int index)
@@ -3114,6 +3324,20 @@ PanelBase {
     }
 
     clip: true
+
+    Spinner {
+      anchors.top: parent.top
+      anchors.right: parent.right
+      anchors.topMargin: Math.round(6 * Theme.scale)
+      anchors.rightMargin: Math.round(8 * Theme.scale)
+      width: Math.round(14 * Theme.scale)
+      height: width
+      visible: column.busy
+      running: visible
+      layer.enabled: visible
+      layer.samples: 4
+      z: 5
+    }
 
     Text {
       anchors.left: parent.left

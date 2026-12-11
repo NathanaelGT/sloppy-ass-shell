@@ -77,19 +77,25 @@ virtualized visible-row slice. Symlinks are followed for classification
 (`find -H` on the starting point, `%Y` for each child's target type), so a
 symlink to a directory counts as a directory; `explorerState` reports the
 selected row's `selectedIsLink`, `selectedBroken`, `selectedUnreadable` and
-`selectedLinkTarget`. Readability comes from the octal mode plus the row's UID
-against the shell's effective UID (`/proc/self/status`): a directory is
-enterable when its owner class (UID match) or other class has `r+x`, and root
-is always readable — group bits and POSIX ACLs are ignored, so a
-group/ACL-readable directory can be dimmed and refused (known limit). `test
-explorerEnter` on a dimmed or broken row returns false without changing `path`
-or `selection`; assert both before and after. The preview reports
+`selectedLinkTarget`. Readability uses the applicable POSIX class: owner bits
+when the row UID matches, else group bits when the shell's group list (`Gid:`
+plus supplementary `Groups:` in `/proc/self/status`) contains the row GID, else
+other bits; a directory needs `r+x`, and root is always readable. For symlink
+rows the target's mode/uid/gid come from one bounded `find -L` second pass (run
+only when the listing contains links), so an unreadable target is dimmed and
+refused like a real unreadable directory; POSIX ACLs are still ignored (known
+limit). `test explorerEnter` on a dimmed or broken row returns false without
+changing `path` or `selection`; assert both before and after. The preview reports
 `previewReason` (`permission-denied` for the cheap readability rejection or a
 `find` denial, `target-missing` / `symlink-loop` for a broken link) alongside
 `previewError`. `explorerState` also adds `slowRead`/`spinnerVisible` for the
-current read: the 150 ms timer only marks a read slow, so a fast fixture
-reports `readMs < 150` with both flags false. `/nix/store` (76k entries,
-seconds here) is the slow fixture — capture while `spinnerVisible:true`.
+current read, `parentSlow`/`parentSpinnerVisible` for the parent column and
+`previewSlow`/`previewSpinnerVisible` for the preview column; each 150 ms timer
+only marks its own read slow, so a fast fixture reports `readMs < 150` with
+every flag false. `readMs` times the `find` process only; `buildMs` and `sortMs`
+time the chunked JS build and the sort that follow it, which dominate the cost
+for `/nix/store`. `/nix/store` (76k entries, seconds here) is the slow fixture —
+capture while `spinnerVisible:true`.
 `test explorerState` dumps open/path, selection
 index and name, entry count, `readMs` for the last read, the parent/preview
 paths and counts, the visible row window and names, the `hidden` flag, the

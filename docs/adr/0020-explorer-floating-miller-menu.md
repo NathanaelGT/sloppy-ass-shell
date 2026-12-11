@@ -18,15 +18,20 @@ The Explorer is its own floating menu on `panels/PanelBase.qml`
 `shell explorer`, and laid out as Miller columns (parent | current |
 preview, 1 : 3 : 4).
 
-The current column is a virtualized `ListView`, the second exception to the
-Column/Flickable rule after notification history: a directory is read in one
-`find -maxdepth 1 -printf` pass (about 0.1 s for 76k entries in `/nix/store`),
-sorted in full, and only visible rows are instantiated.
+The current column is virtualized by hand — a `Flickable` with a `Repeater`
+over the visible row slice, so only visible rows are instantiated (not a
+`ListView`; spec:14's "virtualized list" is met): a directory is read in one
+`find -maxdepth 1 -printf` pass plus one bounded `find -L` pass for symlink
+target modes (measured 0.25–0.83 s read plus ~1.1 s chunked build for 76k
+entries in `/nix/store`), sorted in full.
 
 A row starts a native Qt Quick `Drag` (`Drag.Automatic`) whose `text/uri-list`
 is the encoded file URL of that one path; this was verified on Qt 6.12 to
 deliver a real drop into a foreign Wayland window, so the `ripdrag` fallback is
-not used. While a drag is active the Explorer stands down PanelBase's input
+not used. On this host kitty and a GTK drop target accepted the final code's
+drag, while Brave's renderer received no DnD events in a later session (cause
+unproven) and Strata ignored drops. While a drag is active the Explorer stands
+down PanelBase's input
 mask to the card-only region (the full-screen mask is what would swallow the
 drop), its cursor-exit close (`exitCloseActive`, `keepOpen`, `exitTimer`) and,
 as cheap insurance, its active-window close; exclusive keyboard focus needs no
