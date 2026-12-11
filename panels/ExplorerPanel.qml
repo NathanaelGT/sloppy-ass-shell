@@ -25,6 +25,7 @@ PanelBase {
   readonly property string startDir: root.homeRoot + "/dev"
   readonly property int rowHeight: Math.round(24 * Theme.scale)
   readonly property string padZeros: "000000000000"
+  readonly property int linkTargetChunkSize: 1000
 
   property string currentPath: ""
   property var currentEntries: []
@@ -372,7 +373,7 @@ PanelBase {
     const paths = []
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
-      if (entry.isLink && !entry.broken) {
+      if (entry.isLink && !entry.broken && entry.targetType === "d") {
         paths.push(root.childPath(job.path, entry.name))
       }
     }
@@ -401,7 +402,7 @@ PanelBase {
       root.finishRead(pending.job, pending.entries, pending.denied, pending.ms)
       return
     }
-    const chunk = pending.paths.slice(pending.pos, pending.pos + 200)
+    const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
     pending.pos += chunk.length
     statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%n", "--"].concat(chunk)
     statProc.running = true

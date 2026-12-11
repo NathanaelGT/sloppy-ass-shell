@@ -22,8 +22,8 @@ The current column is virtualized by hand — a `Flickable` with a `Repeater`
 over the visible row slice, so only visible rows are instantiated (not a
 `ListView`; spec:14's "virtualized list" is met): a directory is read in one
 `find -maxdepth 1 -printf` pass plus one bounded `stat -L` pass over just the
-symlink targets (chunked at 200 paths; measured 0.25–0.83 s read plus ~1.1 s
-chunked build for 76k entries in `/nix/store`), sorted in full.
+symlinks whose target is a directory (chunked at 1000 paths; measured 0.25–0.83 s
+read plus ~1.1 s chunked build for 76k entries in `/nix/store`), sorted in full.
 
 A row starts a native Qt Quick `Drag` (`Drag.Automatic`) whose `text/uri-list`
 is the encoded file URL of that one path; this was verified on Qt 6.12 to

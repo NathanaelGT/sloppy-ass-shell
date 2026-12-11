@@ -81,9 +81,9 @@ selected row's `selectedIsLink`, `selectedBroken`, `selectedUnreadable` and
 when the row UID matches, else group bits when the shell's group list (`Gid:`
 plus supplementary `Groups:` in `/proc/self/status`) contains the row GID, else
 other bits; a directory needs `r+x`, and root is always readable. For symlink
-rows the target's mode/uid/gid come from one bounded `stat -L` pass over just
-those targets (run only when the listing contains links, chunked at 200 paths),
-so an unreadable target is dimmed and
+rows the target's mode/uid/gid come from one bounded `stat -L` pass over only
+the links whose target is a directory (run only when the listing contains such
+links, chunked at 1000 paths), so an unreadable target is dimmed and
 refused like a real unreadable directory; POSIX ACLs are still ignored (known
 limit). `test explorerEnter` on a dimmed or broken row returns false without
 changing `path` or `selection`; assert both before and after. The preview reports
