@@ -45,11 +45,15 @@ PanelBase {
   property var previewMeta: ({})
   property string previewImagePath: ""
   property string previewImageState: ""
+  property string previewImageSource: ""
+  property bool previewTempActive: false
   property int previewGeneration: 0
   property var previewQueued: null
   property var previewJob: null
+  property var convertQueued: null
   property bool previewBusy: false
   readonly property int previewMaxBytes: 1048576
+  readonly property string previewTempPath: "/tmp/opencode/explorer-preview-" + Quickshell.processId + "-" + (root.screenId.length > 0 ? root.screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
   readonly property var ansiPalette: ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#cba6f7", "#94e2d5", "#bac2de", "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#cba6f7", "#94e2d5", "#a6adc8"]
   property string pendingSelectName: ""
   property bool showHidden: true
@@ -428,6 +432,8 @@ PanelBase {
     root.previewMeta = ({})
     root.previewImagePath = ""
     root.previewImageState = ""
+    root.previewImageSource = ""
+    root.previewTempActive = false
     root.previewEntries = []
     root.previewAll = []
     root.previewPath = ""
@@ -436,7 +442,9 @@ PanelBase {
   function invalidatePreview() {
     root.previewGeneration += 1
     root.previewQueued = null
+    root.convertQueued = null
     previewTimer.stop()
+    root.removePreviewTemp()
     root.resetPreview()
   }
 
@@ -573,13 +581,14 @@ PanelBase {
       if (job.entry.size > root.previewMaxBytes) {
         root.applyMeta(job, "")
       } else if (root.isImageName(job.entry.name) && root.previewMime.indexOf("image/") === 0) {
-        const source = "file://" + job.path
+        const source = root.fileUrl(job.path)
+        root.previewKind = "image"
+        root.previewImagePath = job.path
+        root.previewImageSource = "native"
         if (previewImage.source === source && previewImage.status === Image.Error) {
-          root.previewImageState = "error"
-          root.applyMeta(job, "Cannot render this image")
+          root.previewImageState = "converting"
+          root.requestImageConvert(job.path)
         } else {
-          root.previewKind = "image"
-          root.previewImagePath = job.path
           root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
         }
       } else if (code === 0 && root.isTextMime(root.previewMime)) {
@@ -627,11 +636,93 @@ PanelBase {
   }
 
   function failImage(path) {
-    if (root.previewKind !== "image" || path !== root.previewTarget) {
+    if (root.previewKind !== "image" || path !== root.previewTarget || root.previewImageState === "converting") {
       return
     }
-    root.previewKind = "meta"
-    root.previewError = "Cannot render this image"
+    if (root.previewImageSource === "converted") {
+      root.previewKind = "meta"
+      root.previewImageState = "error"
+      root.previewError = "Cannot render this image"
+      root.previewReason = "image-unsupported"
+      root.removePreviewTemp(false)
+      return
+    }
+    root.previewImageState = "converting"
+    root.requestImageConvert(path)
+  }
+
+  function requestImageConvert(path) {
+    root.convertQueued = {
+      path: path,
+      gen: root.previewGeneration
+    }
+    root.pumpImageConvert()
+  }
+
+  function pumpImageConvert() {
+    if (convertProc.running) {
+      return
+    }
+    const job = root.convertQueued
+    root.convertQueued = null
+    if (!job) {
+      return
+    }
+    if (job.gen !== root.previewGeneration || job.path !== root.previewTarget || root.previewKind !== "image") {
+      root.pumpImageConvert()
+      return
+    }
+    convertProc.job = job
+    convertProc.command = ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + root.previewTempPath]
+    root.previewTempActive = true
+    convertProc.running = true
+  }
+
+  function finishImageConvert(code) {
+    const job = convertProc.job
+    convertProc.job = null
+    if (job && job.gen === root.previewGeneration && job.path === root.previewTarget && root.previewKind === "image") {
+      if (code === 0) {
+        root.previewImagePath = root.previewTempPath
+        root.previewImageSource = "converted"
+        root.previewImageState = "loading"
+      } else {
+        root.previewKind = "meta"
+        root.previewImageState = "error"
+        root.previewImageSource = ""
+        root.previewError = "Cannot render this image"
+        root.previewReason = "image-unsupported"
+        root.removePreviewTemp(false)
+      }
+    } else {
+      root.removePreviewTemp(true)
+    }
+    root.pumpImageConvert()
+  }
+
+  function stopImageConvert() {
+    root.convertQueued = null
+    if (convertProc.running) {
+      convertProc.running = false
+    }
+    root.removePreviewTemp(false)
+    tempCleanTimer.restart()
+  }
+
+  function removePreviewTemp(force) {
+    if (!force && !root.previewTempActive) {
+      return
+    }
+    Quickshell.execDetached(["rm", "-f", "--", root.previewTempPath])
+    root.previewTempActive = false
+  }
+
+  function fileUrl(path) {
+    const parts = path.split("/")
+    for (let i = 0; i < parts.length; i++) {
+      parts[i] = encodeURIComponent(parts[i])
+    }
+    return "file://" + parts.join("/")
   }
 
   function countLines(text) {
@@ -1327,6 +1418,7 @@ PanelBase {
       previewError: root.previewError,
       previewReason: root.previewReason,
       previewImageState: root.previewImageState,
+      previewImageSource: root.previewImageSource,
       viewportRows: currentColumn.viewportRows,
       firstVisible: currentColumn.firstVisible,
       visibleCount: currentColumn.visibleCount,
@@ -1430,6 +1522,13 @@ PanelBase {
     root.openAt(root.homeDir)
   }
 
+  onOpenChanged: {
+    if (!root.open) {
+      root.invalidatePreview()
+      root.stopImageConvert()
+    }
+  }
+
   onSelectedChanged: root.schedulePreview()
 
   onKeyPressed: event => {
@@ -1504,6 +1603,16 @@ PanelBase {
     }
   }
 
+  Timer {
+    id: tempCleanTimer
+
+    interval: 250
+    running: false
+    onTriggered: if (!root.open) {
+      root.removePreviewTemp(true)
+    }
+  }
+
   Process {
     id: readProc
 
@@ -1560,6 +1669,21 @@ PanelBase {
       waitForEnd: true
     }
     onExited: code => root.finishText(code, batOut.text)
+  }
+
+  Process {
+    id: convertProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishImageConvert(code)
   }
 
   FileView {
@@ -1809,7 +1933,7 @@ PanelBase {
               id: previewImage
 
               anchors.fill: parent
-              source: root.previewImagePath.length > 0 ? "file://" + root.previewImagePath : ""
+              source: root.previewImagePath.length > 0 ? root.fileUrl(root.previewImagePath) : ""
               fillMode: Image.PreserveAspectFit
               asynchronous: true
               cache: false
@@ -1824,7 +1948,6 @@ PanelBase {
                 } else if (status === Image.Ready) {
                   root.previewImageState = "ready"
                 } else if (status === Image.Error) {
-                  root.previewImageState = "error"
                   root.failImage(root.previewTarget)
                 } else {
                   root.previewImageState = "null"

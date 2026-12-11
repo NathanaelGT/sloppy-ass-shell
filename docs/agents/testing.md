@@ -103,9 +103,15 @@ explorerNavigate <path>` loads any absolute directory (testing `~/dev` is the
 open default). `explorerState` also reports the preview: `previewKind`
 (`dir`/`text`/`image`/`meta`), `previewTarget` (the selected path the preview
 belongs to), `previewMime`, `previewLineCount`, `previewError` and
-`previewImageState`, plus the directory preview's `previewPath`/`previewCount`.
-An image Qt cannot decode reports `previewImageState:"error"` and falls back
-to the metadata view with `previewError` set (webp in this build).
+`previewImageState`/`previewImageSource`, plus the directory preview's
+`previewPath`/`previewCount`. An image Qt cannot decode (webp in this build) is
+converted once with `magick` into
+`/tmp/opencode/explorer-preview-<pid>-<screen>.png` and re-loaded: poll
+`previewImageState` through `converting` to `ready` and assert
+`previewImageSource:"converted"` (native decodes report `native`). A failed
+conversion ends in the metadata view with `previewImageState:"error"`,
+`previewReason:"image-unsupported"` and no temp PNG; moving the selection or
+closing the panel deletes the temp file.
 Multi-key and modifier
 motions have seams: `test explorerMotion <gg|G|halfDown|halfUp>` mirrors
 `gg`, `G` and `Ctrl-d`/`Ctrl-u` (half a viewport, cursor kept visible), `test
