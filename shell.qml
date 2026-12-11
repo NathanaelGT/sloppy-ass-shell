@@ -1117,6 +1117,50 @@ ShellRoot {
       return panel.testNavigate(path)
     }
 
+    function explorerMotion(name: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testMotion(name)
+    }
+
+    function explorerHome(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testHome()
+    }
+
+    function explorerBack(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBack()
+    }
+
+    function explorerHidden(value: bool): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testHidden(value)
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"

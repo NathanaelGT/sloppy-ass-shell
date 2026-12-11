@@ -31,7 +31,14 @@ PanelBase {
   property var parentEntries: []
   property string previewPath: ""
   property var previewEntries: []
+  property var currentAll: []
+  property var parentAll: []
+  property var previewAll: []
   property string pendingSelectName: ""
+  property bool showHidden: true
+  property var cursorMemory: ({})
+  property string previousPath: ""
+  property bool motionPending: false
   property var cache: ({})
   property var readQueue: []
   property bool readBusy: false
@@ -204,12 +211,19 @@ PanelBase {
     root.currentEntries = []
     root.parentEntries = []
     root.previewEntries = []
+    root.currentAll = []
+    root.parentAll = []
+    root.previewAll = []
     root.previewPath = ""
     root.currentPath = ""
     root.selected = -1
     root.loadingCurrent = false
     root.slowRead = false
     root.pendingSelectName = ""
+    root.showHidden = true
+    root.cursorMemory = ({})
+    root.previousPath = ""
+    root.motionPending = false
   }
 
   function openAt(path) {
@@ -228,13 +242,19 @@ PanelBase {
     if (path === root.currentPath) {
       return
     }
+    root.rememberCursor()
+    root.previousPath = root.currentPath
     root.currentPath = path
     root.currentEntries = []
+    root.currentAll = []
     root.currentDenied = false
     root.parentEntries = []
+    root.parentAll = []
     root.selected = -1
     root.previewEntries = []
+    root.previewAll = []
     root.previewPath = ""
+    root.motionPending = false
     root.loadCurrent(selectName)
     root.loadParent()
   }
@@ -256,16 +276,21 @@ PanelBase {
     root.loadingCurrent = false
     root.slowRead = false
     slowTimer.stop()
-    root.currentEntries = listing.entries
+    root.currentAll = listing.entries
+    root.currentEntries = root.filterEntries(listing.entries)
     root.currentDenied = listing.denied
+    let name = root.pendingSelectName
+    if (name.length === 0 && root.cursorMemory[root.currentPath]) {
+      name = root.cursorMemory[root.currentPath]
+    }
     let index = 0
-    if (root.pendingSelectName.length > 0) {
-      const found = root.entryIndex(listing.entries, root.pendingSelectName)
+    if (name.length > 0) {
+      const found = root.entryIndex(root.currentEntries, name)
       if (found >= 0) {
         index = found
       }
     }
-    root.selected = listing.entries.length === 0 ? -1 : index
+    root.selected = root.currentEntries.length === 0 ? -1 : index
     root.pendingSelectName = ""
     currentColumn.reveal(root.selected)
   }
@@ -279,15 +304,41 @@ PanelBase {
     return -1
   }
 
+  function isHiddenName(name) {
+    return name.length > 0 && name.charAt(0) === "."
+  }
+
+  function filterEntries(entries) {
+    if (root.showHidden) {
+      return entries
+    }
+    const out = []
+    for (let i = 0; i < entries.length; i++) {
+      if (!root.isHiddenName(entries[i].name)) {
+        out.push(entries[i])
+      }
+    }
+    return out
+  }
+
+  function rememberCursor() {
+    const entry = root.selectedEntry()
+    if (root.currentPath.length > 0 && entry) {
+      root.cursorMemory[root.currentPath] = entry.name
+    }
+  }
+
   function loadParent() {
     const path = root.parentOf(root.currentPath)
     if (path === root.currentPath) {
       root.parentEntries = []
+      root.parentAll = []
       return
     }
     const hit = root.cache[path]
     if (hit) {
-      root.parentEntries = hit.entries
+      root.parentAll = hit.entries
+      root.parentEntries = root.filterEntries(hit.entries)
       parentColumn.reveal(root.parentIndex())
       return
     }
@@ -296,6 +347,7 @@ PanelBase {
 
   function schedulePreview() {
     root.previewEntries = []
+    root.previewAll = []
     root.previewPath = ""
     const entry = root.selectedEntry()
     if (!entry || !entry.isDir) {
@@ -313,10 +365,12 @@ PanelBase {
     }
     const hit = root.cache[path]
     if (hit) {
-      root.previewEntries = hit.entries
+      root.previewAll = hit.entries
+      root.previewEntries = root.filterEntries(hit.entries)
       return
     }
     root.previewEntries = []
+    root.previewAll = []
     root.enqueueRead(path, "preview")
   }
 
@@ -357,12 +411,14 @@ PanelBase {
       root.applyCurrent(listing)
     } else if (role === "parent") {
       if (path === root.parentOf(root.currentPath)) {
-        root.parentEntries = listing.entries
+        root.parentAll = listing.entries
+        root.parentEntries = root.filterEntries(listing.entries)
         parentColumn.reveal(root.parentIndex())
       }
     } else if (role === "preview") {
       if (path === root.previewPath) {
-        root.previewEntries = listing.entries
+        root.previewAll = listing.entries
+        root.previewEntries = root.filterEntries(listing.entries)
       }
     }
   }
@@ -393,6 +449,98 @@ PanelBase {
     root.selected = Math.max(0, Math.min(count - 1, base + delta))
     currentColumn.reveal(root.selected)
     return true
+  }
+
+  function goFirst() {
+    if (root.currentEntries.length === 0) {
+      return false
+    }
+    root.selected = 0
+    currentColumn.reveal(root.selected)
+    return true
+  }
+
+  function goLast() {
+    if (root.currentEntries.length === 0) {
+      return false
+    }
+    root.selected = root.currentEntries.length - 1
+    currentColumn.reveal(root.selected)
+    return true
+  }
+
+  function moveHalfPage(direction) {
+    const count = root.currentEntries.length
+    if (count === 0) {
+      return false
+    }
+    const step = Math.max(1, Math.floor(currentColumn.viewportRows / 2))
+    const base = root.selected < 0 ? 0 : root.selected
+    currentColumn.scrollTo(currentColumn.contentY + direction * step * root.rowHeight)
+    root.selected = Math.max(0, Math.min(count - 1, base + direction * step))
+    currentColumn.reveal(root.selected)
+    return true
+  }
+
+  function pressG() {
+    if (root.motionPending) {
+      root.motionPending = false
+      root.goFirst()
+      return
+    }
+    root.motionPending = true
+  }
+
+  function clearMotion() {
+    root.motionPending = false
+  }
+
+  function goHome() {
+    if (root.homeBase.length === 0 || root.currentPath === root.homeBase) {
+      return false
+    }
+    root.navigateTo(root.homeBase, "")
+    return true
+  }
+
+  function goPrevious() {
+    if (root.previousPath.length === 0 || root.previousPath === root.currentPath) {
+      return false
+    }
+    root.navigateTo(root.previousPath, "")
+    return true
+  }
+
+  function setShowHidden(value) {
+    if (root.showHidden === value) {
+      return false
+    }
+    const name = root.selectedEntry() ? root.selectedEntry().name : ""
+    root.showHidden = value
+    root.currentEntries = root.filterEntries(root.currentAll)
+    root.parentEntries = root.filterEntries(root.parentAll)
+    root.previewEntries = root.filterEntries(root.previewAll)
+    if (name.length > 0) {
+      const found = root.entryIndex(root.currentEntries, name)
+      if (found >= 0) {
+        root.selected = found
+      } else if (root.currentEntries.length === 0) {
+        root.selected = -1
+      } else {
+        root.selected = Math.max(0, Math.min(root.selected, root.currentEntries.length - 1))
+      }
+    } else if (root.currentEntries.length === 0) {
+      root.selected = -1
+    } else if (root.selected < 0) {
+      root.selected = 0
+    }
+    currentColumn.reveal(root.selected)
+    parentColumn.reveal(root.parentIndex())
+    return true
+  }
+
+  function toggleHidden() {
+    return root.setShowHidden(!root.showHidden)
   }
 
   function enterSelected() {
@@ -437,11 +585,16 @@ PanelBase {
       readMs: root.lastReadMs,
       buildMs: root.buildMs,
       sortMs: root.sortMs,
+      hidden: root.showHidden,
+      previousPath: root.previousPath,
+      motionPending: root.motionPending,
+      cursorMemory: root.cursorMemory,
       parentPath: root.parentOf(root.currentPath),
       parentSelection: root.parentIndex(),
       parentCount: root.parentEntries.length,
       previewPath: root.previewPath,
       previewCount: root.previewEntries.length,
+      viewportRows: currentColumn.viewportRows,
       firstVisible: currentColumn.firstVisible,
       visibleCount: currentColumn.visibleCount,
       contentY: Math.round(currentColumn.contentY),
@@ -476,6 +629,36 @@ PanelBase {
     return true
   }
 
+  function testMotion(name) {
+    root.clearMotion()
+    if (name === "gg") {
+      return root.goFirst()
+    }
+    if (name === "G") {
+      return root.goLast()
+    }
+    if (name === "halfDown") {
+      return root.moveHalfPage(1)
+    }
+    if (name === "halfUp") {
+      return root.moveHalfPage(-1)
+    }
+    return false
+  }
+
+  function testHome() {
+    return root.goHome()
+  }
+
+  function testBack() {
+    return root.goPrevious()
+  }
+
+  function testHidden(value) {
+    root.setShowHidden(value)
+    return root.showHidden
+  }
+
   onOpened: {
     root.reset()
     root.openAt(root.homeDir)
@@ -485,7 +668,19 @@ PanelBase {
 
   onKeyPressed: event => {
     const text = event.text
-    if (text === "j" || event.key === Qt.Key_Down) {
+    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    if (root.motionPending && text !== "g") {
+      root.clearMotion()
+    }
+    if (ctrl && event.key === Qt.Key_D) {
+      root.moveHalfPage(1)
+    } else if (ctrl && event.key === Qt.Key_U) {
+      root.moveHalfPage(-1)
+    } else if (text === "g") {
+      root.pressG()
+    } else if (text === "G") {
+      root.goLast()
+    } else if (text === "j" || event.key === Qt.Key_Down) {
       root.moveSelection(1)
     } else if (text === "k" || event.key === Qt.Key_Up) {
       root.moveSelection(-1)
@@ -493,6 +688,12 @@ PanelBase {
       root.enterSelected()
     } else if (text === "h" || event.key === Qt.Key_Left) {
       root.goParent()
+    } else if (text === "~") {
+      root.goHome()
+    } else if (text === "-") {
+      root.goPrevious()
+    } else if (text === ".") {
+      root.toggleHidden()
     } else if (text === "q") {
       Panels.close()
     } else {
@@ -675,6 +876,7 @@ PanelBase {
 
     readonly property int rowHeight: root.rowHeight
     readonly property int count: entries ? entries.length : 0
+    readonly property int viewportRows: Math.max(1, Math.floor(view.height / rowHeight))
     readonly property int firstVisible: Math.max(0, Math.floor(view.contentY / rowHeight) - 2)
     readonly property int visibleCount: Math.min(Math.max(0, count - firstVisible), Math.ceil(view.height / rowHeight) + 4)
     readonly property real contentY: view.contentY
@@ -690,6 +892,10 @@ PanelBase {
       } else if (top + rowHeight > view.contentY + view.height) {
         view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, top + rowHeight - view.height))
       }
+    }
+
+    function scrollTo(y) {
+      view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, y))
     }
 
     function scrollToEnd() {

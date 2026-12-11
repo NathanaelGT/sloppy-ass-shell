@@ -75,13 +75,21 @@ double-click have no driver seam and are audible.
 Opens at `~/dev`; one `find` pass per directory, sorted in JS, rendered as a
 virtualized visible-row slice. `test explorerState` dumps open/path, selection
 index and name, entry count, `readMs` for the last read, the parent/preview
-paths and counts, and the visible row window and names; `test explorerMove
-<delta>` moves the cursor, `test explorerEnter` / `test explorerLeave` mirror
-`l` / `h` (poll `explorerState` until `loading:false` afterwards), `test
-explorerScrollEnd` jumps the current column to its last rows, and `test
-explorerNavigate <path>` loads any absolute directory (testing `~/dev` is the
-open default). None of them move the real cursor or focus; real keys rely on
-the panel's exclusive keyboard focus and wheel scrolling has no separate seam.
+paths and counts, the visible row window and names, the `hidden` flag, the
+`previousPath` slot, `motionPending`, the per-directory `cursorMemory` dump and
+`viewportRows`; `test explorerMove <delta>` moves the cursor, `test
+explorerEnter` / `test explorerLeave` mirror `l` / `h` (poll `explorerState`
+until `loading:false` afterwards), `test explorerScrollEnd` jumps the current
+column to its last rows, and `test explorerNavigate <path>` loads any absolute
+directory (testing `~/dev` is the open default). Multi-key and modifier
+motions have seams: `test explorerMotion <gg|G|halfDown|halfUp>` mirrors
+`gg`, `G` and `Ctrl-d`/`Ctrl-u` (half a viewport, cursor kept visible), `test
+explorerHome` mirrors `~`, `test explorerBack` mirrors `-` (one step back to
+the directory visited immediately before the current one), and `test
+explorerHidden <true|false>` sets the `.` toggle idempotently (hidden entries
+are shown on every open; the toggle is never saved). None of them move the
+real cursor or focus; real keys rely on the panel's exclusive keyboard focus
+and wheel scrolling has no separate seam.
 
 ## Dashboard
 
