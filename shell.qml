@@ -1266,6 +1266,83 @@ ShellRoot {
       return JSON.stringify(row)
     }
 
+    function explorerBookmarkState(): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      return JSON.stringify({
+        enabled: true,
+        loaded: Bookmarks.loaded,
+        slots: Bookmarks.dump()
+      })
+    }
+
+    function explorerBookmark(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBookmark()
+    }
+
+    function explorerBookmarkOverlay(value: bool): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBookmarkOverlay(value)
+    }
+
+    function explorerBookmarkMove(delta: int): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBookmarkMove(delta)
+    }
+
+    function explorerBookmarkReorder(delta: int): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBookmarkReorder(delta)
+    }
+
+    function explorerBookmarkDelete(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBookmarkDelete()
+    }
+
+    function explorerBookmarkJump(number: int): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("explorer")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.testBookmarkJump(number)
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"

@@ -150,6 +150,26 @@ returns that row's name/kind/linemode text plus size/mtime/mode/owner:group, so
 ordering and field values are asserted without a screenshot. Directory counts are read only for
 visible rows, one bounded `find -maxdepth 1` per directory, cached per path.
 
+Bookmarks: `test explorerBookmarkState` dumps the twelve slots
+(`number`/`path`/`exists`) plus `loaded`; `exists` is refreshed on load, on
+every change and on each open, so poll it after editing the filesystem.
+`test explorerBookmark` mirrors `b` on the selected row (a directory
+adds/removes it in the first free slot, a file flashes `Only directories can
+be bookmarked`); `test explorerBookmarkJump <n>` mirrors F1–F12 (`false` for
+an empty slot or while a previous check is still running; the jump verifies
+the directory with one `test -d`, so poll `explorerState.path` afterwards; a
+missing directory leaves the path unchanged and shows `Bookmark missing` in
+the preview);
+`test explorerBookmarkOverlay <true|false>` opens/closes the modal list
+(idempotent); `test explorerBookmarkMove <±1>` mirrors `j`/`k`,
+`test explorerBookmarkReorder <±1>` mirrors `J`/`K` (F-numbering follows the
+new order) and `test explorerBookmarkDelete` mirrors `d`.
+`explorerState` adds `bookmarkOpen`, `bookmarkSelection` and `flash` (the
+transient hint text). Close the overlay with `B` (or Esc) before driving
+Normal-mode keys; while it is open every key is consumed. State lives in
+`~/.local/state/quickshell/explorer.json` (`{"slots":[...]}`), written on
+change; delete the file to reseed F1 with `~/dev` on the next start.
+
 ## Dashboard
 
 `test dashState` dumps players (identity/playing), the manual pick

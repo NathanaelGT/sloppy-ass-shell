@@ -17,6 +17,7 @@ PanelBase {
   exclusiveFocus: true
   forceKeyboard: root.open
   typingActive: root.searchOpen
+  popupOpen: root.bookmarkOpen
 
   readonly property string homeBase: Quickshell.env("HOME") || ""
   readonly property string homeDir: root.homeBase + "/dev"
@@ -88,6 +89,9 @@ PanelBase {
   property bool sortReverse: false
   property string linemode: "none"
   property string pendingPrefix: ""
+  property bool bookmarkOpen: false
+  property int bookmarkSelection: 0
+  property string flashText: ""
   property var countCache: ({})
   property var countQueue: []
   property bool countBusy: false
@@ -440,6 +444,9 @@ PanelBase {
     root.sortReverse = false
     root.linemode = "none"
     root.pendingPrefix = ""
+    root.bookmarkOpen = false
+    root.bookmarkSelection = 0
+    root.flashText = ""
     root.countCache = ({})
     root.countQueue = []
     root.clearSearch()
@@ -1052,6 +1059,127 @@ PanelBase {
     root.countQueue = []
     if (mode === "size") {
       root.requestVisibleCounts()
+    }
+    return true
+  }
+
+  function toggleBookmark() {
+    const entry = root.selectedEntry()
+    if (!entry || !entry.isDir) {
+      root.flashBookmarkHint("Only directories can be bookmarked")
+      return false
+    }
+    return Bookmarks.toggle(root.childPath(root.currentPath, entry.name))
+  }
+
+  function flashBookmarkHint(text) {
+    root.flashText = text
+    flashTimer.restart()
+  }
+
+  function openBookmarkOverlay() {
+    root.bookmarkOpen = true
+    root.bookmarkSelection = 0
+    Bookmarks.refreshExistence()
+  }
+
+  function closeBookmarkOverlay() {
+    if (!root.bookmarkOpen) {
+      return false
+    }
+    root.bookmarkOpen = false
+    root.disarmExitClose()
+    return true
+  }
+
+  function setBookmarkOverlay(value) {
+    if (root.bookmarkOpen === value) {
+      return false
+    }
+    if (value) {
+      root.openBookmarkOverlay()
+    } else {
+      root.closeBookmarkOverlay()
+    }
+    return true
+  }
+
+  function moveBookmarkSelection(delta) {
+    if (!root.bookmarkOpen) {
+      return false
+    }
+    const next = Math.max(0, Math.min(Bookmarks.slotCount - 1, root.bookmarkSelection + delta))
+    if (next === root.bookmarkSelection) {
+      return false
+    }
+    root.bookmarkSelection = next
+    return true
+  }
+
+  function reorderBookmark(delta) {
+    if (!root.bookmarkOpen) {
+      return false
+    }
+    const moved = Bookmarks.moveAt(root.bookmarkSelection, delta)
+    if (moved < 0) {
+      return false
+    }
+    root.bookmarkSelection = moved
+    return true
+  }
+
+  function deleteBookmark() {
+    if (!root.bookmarkOpen) {
+      return false
+    }
+    return Bookmarks.removeAt(root.bookmarkSelection)
+  }
+
+  function showBookmarkMissing(path) {
+    root.invalidatePreview()
+    root.previewKind = "bookmark-missing"
+    root.previewTarget = path
+  }
+
+  function jumpToBookmark(number) {
+    const path = Bookmarks.pathAt(number)
+    if (path.length === 0 || jumpProc.running) {
+      return false
+    }
+    jumpProc.job = path
+    jumpProc.command = ["sh", "-c", "test -d \"$1\"", "sh", path]
+    jumpProc.running = true
+    return true
+  }
+
+  function finishBookmarkJump(code) {
+    const path = jumpProc.job
+    jumpProc.job = ""
+    if (path.length === 0 || !root.open) {
+      return
+    }
+    if (code !== 0) {
+      root.showBookmarkMissing(path)
+      return
+    }
+    if (path !== root.currentPath) {
+      root.navigateTo(path, "")
+    }
+  }
+
+  function handleBookmarkKey(text, key) {
+    if (text === "j") {
+      root.moveBookmarkSelection(1)
+    } else if (text === "k") {
+      root.moveBookmarkSelection(-1)
+    } else if (text === "J") {
+      root.reorderBookmark(1)
+    } else if (text === "K") {
+      root.reorderBookmark(-1)
+    } else if (text === "d") {
+      root.deleteBookmark()
+    } else if (text === "B" || key === Qt.Key_Escape) {
+      root.closeBookmarkOverlay()
     }
     return true
   }
@@ -1683,6 +1811,9 @@ PanelBase {
   }
 
   function handleKey(text, ctrl, key) {
+    if (root.bookmarkOpen) {
+      return root.handleBookmarkKey(text, key)
+    }
     if (root.motionPending && text !== "g") {
       root.clearMotion()
     }
@@ -1700,6 +1831,8 @@ PanelBase {
       root.moveHalfPage(1)
     } else if (ctrl && key === Qt.Key_U) {
       root.moveHalfPage(-1)
+    } else if (key >= Qt.Key_F1 && key <= Qt.Key_F12) {
+      root.jumpToBookmark(key - Qt.Key_F1 + 1)
     } else if (text === "g") {
       root.pressG()
     } else if (text === "G") {
@@ -1718,6 +1851,10 @@ PanelBase {
       root.goPrevious()
     } else if (text === ".") {
       root.toggleHidden()
+    } else if (text === "b") {
+      root.toggleBookmark()
+    } else if (text === "B") {
+      root.openBookmarkOverlay()
     } else if (text === "/") {
       root.beginSearch()
     } else if (text === ",") {
@@ -1778,6 +1915,9 @@ PanelBase {
       sortLabel: root.sortLabel(),
       linemode: root.linemode,
       pendingPrefix: root.pendingPrefix,
+      bookmarkOpen: root.bookmarkOpen,
+      bookmarkSelection: root.bookmarkSelection,
+      flash: root.flashText,
       searchOpen: root.searchOpen,
       searchQuery: root.searchQuery,
       searchMatches: root.searchMatches,
@@ -1879,6 +2019,30 @@ PanelBase {
     return root.setLinemodeKey(key)
   }
 
+  function testBookmark() {
+    return root.toggleBookmark()
+  }
+
+  function testBookmarkOverlay(value) {
+    return root.setBookmarkOverlay(value)
+  }
+
+  function testBookmarkMove(delta) {
+    return root.moveBookmarkSelection(delta)
+  }
+
+  function testBookmarkReorder(delta) {
+    return root.reorderBookmark(delta)
+  }
+
+  function testBookmarkDelete() {
+    return root.deleteBookmark()
+  }
+
+  function testBookmarkJump(number) {
+    return root.jumpToBookmark(number)
+  }
+
   function testKey(text) {
     return root.handleKey(text, false, 0)
   }
@@ -1938,6 +2102,7 @@ PanelBase {
   onOpened: {
     root.reset()
     root.openAt(root.homeDir)
+    Bookmarks.refreshExistence()
   }
 
   onOpenChanged: {
@@ -1966,6 +2131,14 @@ PanelBase {
     if (root.handleKey(event.text, ctrl, event.key)) {
       event.accepted = true
     }
+  }
+
+  Timer {
+    id: flashTimer
+
+    interval: 2200
+    running: false
+    onTriggered: root.flashText = ""
   }
 
   Timer {
@@ -2019,6 +2192,21 @@ PanelBase {
       waitForEnd: true
     }
     onExited: code => root.finishCount(code, countOut.text)
+  }
+
+  Process {
+    id: jumpProc
+
+    property string job: ""
+
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishBookmarkJump(code)
   }
 
   Process {
@@ -2262,6 +2450,7 @@ PanelBase {
           linemode: root.linemode
           basePath: root.currentPath
           headerLabel: root.sortLabel()
+          bookmarkNumber: name => Bookmarks.numberFor(root.childPath(root.currentPath, name))
           emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
           onRowClicked: index => {
             root.selected = index
@@ -2304,6 +2493,32 @@ PanelBase {
             color: Theme.red
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
+          }
+
+          Column {
+            anchors.centerIn: parent
+            width: parent.width - previewPane.padding * 2
+            visible: root.previewKind === "bookmark-missing"
+            spacing: Math.round(6 * Theme.scale)
+
+            Text {
+              width: parent.width
+              text: "Bookmark missing"
+              color: Theme.red
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSize
+              horizontalAlignment: Text.AlignHCenter
+            }
+
+            Text {
+              width: parent.width
+              text: root.previewTarget
+              color: Theme.overlay
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              horizontalAlignment: Text.AlignHCenter
+              elide: Text.ElideMiddle
+            }
           }
 
           Flickable {
@@ -2411,6 +2626,125 @@ PanelBase {
         }
       }
     }
+
+    Rectangle {
+      id: bookmarkScrim
+
+      anchors.fill: parent
+      visible: root.bookmarkOpen
+      color: Qt.rgba(0, 0, 0, 0.55)
+
+      MouseArea {
+        anchors.fill: parent
+      }
+    }
+
+    Rectangle {
+      id: bookmarkCard
+
+      anchors.centerIn: parent
+      visible: root.bookmarkOpen
+      width: Math.min(parent.width - Math.round(80 * Theme.scale), Math.round(560 * Theme.scale))
+      height: bookmarkBody.height + Math.round(24 * Theme.scale)
+      radius: Theme.rowRadius
+      color: Theme.surface
+      border.width: Math.round(1 * Theme.scale)
+      border.color: Theme.surfaceHigher
+
+      Column {
+        id: bookmarkBody
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.margins: Math.round(12 * Theme.scale)
+        spacing: Math.round(2 * Theme.scale)
+
+        Text {
+          width: parent.width
+          text: "Bookmarks"
+          color: Theme.text
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSize
+          font.weight: Font.Medium
+        }
+
+        Text {
+          width: parent.width
+          text: "j/k move · J/K reorder · d delete · Esc close"
+          color: Theme.overlay
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSizeSmall
+        }
+
+        Repeater {
+          model: Bookmarks.slotCount
+
+          delegate: Rectangle {
+            id: bookmarkRow
+
+            required property int index
+
+            readonly property string slotPath: Bookmarks.paths[index] || ""
+
+            width: bookmarkBody.width
+            height: root.rowHeight
+            radius: Theme.rowRadius
+            color: bookmarkRow.index === root.bookmarkSelection ? Theme.surfaceHigh : "transparent"
+
+            Text {
+              id: bookmarkNumber
+
+              anchors.left: parent.left
+              anchors.leftMargin: Math.round(10 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.round(28 * Theme.scale)
+              text: "F" + (bookmarkRow.index + 1)
+              color: Theme.yellow
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              font.weight: Font.Medium
+            }
+
+            Text {
+              anchors.left: bookmarkNumber.right
+              anchors.right: parent.right
+              anchors.rightMargin: Math.round(10 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              text: bookmarkRow.slotPath.length > 0 ? bookmarkRow.slotPath : "Empty"
+              color: bookmarkRow.slotPath.length > 0 ? Theme.text : Theme.overlay
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              elide: Text.ElideMiddle
+            }
+          }
+        }
+      }
+    }
+
+    Rectangle {
+      id: flashBanner
+
+      anchors.horizontalCenter: parent.horizontalCenter
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: root.contentPad
+      width: flashLabel.implicitWidth + Math.round(24 * Theme.scale)
+      height: Math.round(26 * Theme.scale)
+      radius: height / 2
+      color: Theme.surfaceHigh
+      visible: root.flashText.length > 0
+
+      Text {
+        id: flashLabel
+
+        anchors.centerIn: parent
+        text: root.flashText
+        color: Theme.yellow
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSizeSmall
+        font.weight: Font.Medium
+      }
+    }
   }
 
   component ExplorerColumn: Item {
@@ -2424,6 +2758,7 @@ PanelBase {
     property string linemode: ""
     property string basePath: ""
     property string headerLabel: ""
+    property var bookmarkNumber: null
     signal rowClicked(int index)
     signal rowActivated(int index)
 
@@ -2486,6 +2821,13 @@ PanelBase {
       return root.linemodeText(entry, column.basePath, column.linemode)
     }
 
+    function bookmarkSlotFor(name) {
+      if (!column.bookmarkNumber) {
+        return 0
+      }
+      return column.bookmarkNumber(name)
+    }
+
     clip: true
 
     Text {
@@ -2523,6 +2865,7 @@ PanelBase {
 
           readonly property int entryIndex: column.firstVisible + rowItem.index
           readonly property var entry: column.entries[rowItem.entryIndex]
+          readonly property int bookmarkSlot: rowItem.entry ? column.bookmarkSlotFor(rowItem.entry.name) : 0
 
           y: rowItem.entryIndex * column.rowHeight
           width: view.width
@@ -2539,8 +2882,8 @@ PanelBase {
           Text {
             anchors.left: parent.left
             anchors.leftMargin: Math.round(10 * Theme.scale)
-            anchors.right: lineField.visible ? lineField.left : parent.right
-            anchors.rightMargin: lineField.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
+            anchors.right: bookmarkBadge.visible ? bookmarkBadge.left : (lineField.visible ? lineField.left : parent.right)
+            anchors.rightMargin: lineField.visible || bookmarkBadge.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
             text: rowItem.entry ? column.rowText(rowItem.entry.name) + (rowItem.entry.isLink ? " →" : "") : ""
             textFormat: column.highlightQuery.length > 0 ? Text.StyledText : Text.PlainText
@@ -2548,6 +2891,30 @@ PanelBase {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
             elide: Text.ElideRight
+          }
+
+          Rectangle {
+            id: bookmarkBadge
+
+            anchors.right: lineField.visible ? lineField.left : parent.right
+            anchors.rightMargin: Math.round(6 * Theme.scale)
+            anchors.verticalCenter: parent.verticalCenter
+            width: bookmarkBadgeLabel.implicitWidth + Math.round(10 * Theme.scale)
+            height: Math.round(16 * Theme.scale)
+            radius: height / 2
+            color: Theme.surfaceHigh
+            visible: rowItem.bookmarkSlot > 0
+
+            Text {
+              id: bookmarkBadgeLabel
+
+              anchors.centerIn: parent
+              text: "F" + rowItem.bookmarkSlot
+              color: Theme.yellow
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              font.weight: Font.Medium
+            }
           }
 
           Text {
