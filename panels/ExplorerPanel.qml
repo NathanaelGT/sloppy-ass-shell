@@ -120,6 +120,7 @@ PanelBase {
     }
   ]
   property string flashText: ""
+  property string dragPath: ""
   property var countCache: ({})
   property var countQueue: []
   property bool countBusy: false
@@ -425,6 +426,21 @@ PanelBase {
 
   function childPath(path, name) {
     return path === "/" ? "/" + name : path + "/" + name
+  }
+
+  function fileUri(path) {
+    return "file://" + path.split("/").map(encodeURIComponent).join("/")
+  }
+
+  function beginDrag(path) {
+    root.dragActive = true
+    root.dragPath = path
+  }
+
+  function endDrag() {
+    root.dragActive = false
+    root.dragPath = ""
+    Panels.close()
   }
 
   function shortPath() {
@@ -2064,6 +2080,8 @@ PanelBase {
       searchQuery: root.searchQuery,
       searchMatches: root.searchMatches,
       searchIndex: root.searchIndex,
+      dragActive: root.dragActive,
+      dragPath: root.dragPath,
       cursorMemory: root.cursorMemory,
       parentPath: root.parentOf(root.currentPath),
       parentSelection: root.parentIndex(),
@@ -3132,6 +3150,17 @@ PanelBase {
           width: view.width
           height: column.rowHeight
 
+          Drag.active: rowHover.drag.active && column.clickable
+          Drag.dragType: Drag.Automatic
+          Drag.supportedActions: Qt.CopyAction
+          Drag.mimeData: rowItem.entry ? ({
+              "text/uri-list": root.fileUri(root.childPath(column.basePath, rowItem.entry.name))
+            }) : ({})
+          Drag.onDragStarted: if (rowItem.entry) {
+            root.beginDrag(root.childPath(column.basePath, rowItem.entry.name))
+          }
+          Drag.onDragFinished: root.endDrag()
+
           Rectangle {
             anchors.fill: parent
             anchors.leftMargin: Math.round(2 * Theme.scale)
@@ -3201,8 +3230,17 @@ PanelBase {
             visible: column.clickable
             hoverEnabled: column.clickable
             cursorShape: Qt.PointingHandCursor
+            drag.target: dragAnchor
+            drag.threshold: 10
             onClicked: column.rowClicked(rowItem.entryIndex)
             onDoubleClicked: column.rowActivated(rowItem.entryIndex)
+          }
+
+          Item {
+            id: dragAnchor
+
+            width: 1
+            height: 1
           }
         }
       }

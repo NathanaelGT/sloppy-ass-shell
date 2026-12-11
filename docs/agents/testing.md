@@ -93,7 +93,8 @@ seconds here) is the slow fixture — capture while `spinnerVisible:true`.
 `test explorerState` dumps open/path, selection
 index and name, entry count, `readMs` for the last read, the parent/preview
 paths and counts, the visible row window and names, the `hidden` flag, the
-`previousPath` slot, `motionPending`, the per-directory `cursorMemory` dump and
+`previousPath` slot, `motionPending`, `dragActive` (true only while a row drag
+is in flight), the per-directory `cursorMemory` dump and
 `viewportRows`; `test explorerMove <delta>` moves the cursor, `test
 explorerSelect <name>` selects a row by name (idempotent, for ending a
 fast-move test on a known row), `test explorerEnter` / `test explorerLeave`
@@ -185,6 +186,18 @@ clipboard). Every action closes the Explorer. `explorerState` adds
 `code <path>`, `t` is `kitty -d <dir>`, `o` is `xdg-open <path>`, `y` is
 `wl-copy <path>`, `v` is `kitty -d <dir> -e nvim <path>`, `s` is
 `strata <dir>`; `dir` is the selected directory or a file's parent.
+
+Drag and drop: a row drag is a native Qt `Drag.Automatic` and has no driver
+seam, so verify it with input injection (`dotool`), announced 2 s ahead with
+`quickshell ipc call notify send ... normal` per `AGENTS.md`. Press the row
+(`mouseto` fraction of the 3840x1080 layout, `buttondown left`), move past the
+10 px threshold, hold over the drop target and `buttonup left`; confirm with
+the target application's own readback and a `grim` capture. `explorerState`
+reports `dragActive`, true only while a drag is in flight, and `dragPath`, the
+source the drag started from. The Explorer closes
+on every drag end, drop or cancel (Qt Quick reports `IgnoreAction` for both),
+so assert `explorerState.open:false` and `dragActive:false` afterwards rather
+than expecting a success signal; a release back inside the card also closes.
 
 ## Dashboard
 

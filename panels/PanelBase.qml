@@ -110,8 +110,9 @@ PanelWindow {
   property bool exitCloseArmed: false
   property bool cardHovered: false
   property bool popupOpen: false
-  readonly property bool exitCloseActive: open && dismissOnBackdrop
-  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
+  property bool dragActive: false
+  readonly property bool exitCloseActive: open && dismissOnBackdrop && !root.dragActive
+  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
 
   color: "transparent"
   visible: requested || closeDelay.running
@@ -127,7 +128,7 @@ PanelWindow {
   aboveWindows: true
   focusable: true
 
-  mask: root.popupOpen || root.typingActive ? fullMask : cardMask
+  mask: !root.dragActive && (root.popupOpen || root.typingActive) ? fullMask : cardMask
 
   Region {
     id: cardMask
@@ -341,7 +342,7 @@ PanelWindow {
     target: Hypr
 
     function onActiveWindowAddressChanged() {
-      if (!root.open || !root.dismissOnBackdrop) {
+      if (!root.open || !root.dismissOnBackdrop || root.dragActive) {
         return
       }
       if (Hypr.activeWindowAddress === root.windowAtOpen) {
@@ -366,7 +367,7 @@ PanelWindow {
 
     interval: 180
     running: false
-    onTriggered: if (root.exitCloseActive && !root.keepOpen) {
+    onTriggered: if (root.exitCloseActive && !root.keepOpen && !root.dragActive) {
       Panels.close()
     }
   }
