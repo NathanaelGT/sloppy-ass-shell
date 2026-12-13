@@ -64,6 +64,7 @@ PanelBase {
   property var previewEntry: null
   property int previewGeneration: 0
   readonly property int previewMaxBytes: 1048576
+  readonly property int pdfMaxBytes: 209715200
   property string pendingSelectName: ""
   property bool showHidden: true
   property var cursorMemory: ({})
@@ -163,6 +164,10 @@ PanelBase {
   property int lastSelected: -1
   property var preloadImages: []
   readonly property int preloadReach: 4
+  readonly property int preloadReachFast: 14
+  readonly property int fastScrollGapMs: 220
+  property real lastMoveAt: 0
+  property bool fastScroll: false
   readonly property int preloadDirItems: 2000
   property int refreshIndex: -1
   readonly property int largeDirItems: 20000
@@ -355,7 +360,7 @@ PanelBase {
     if (!entry.isLink) {
       return entry.mtime
     }
-    return entry.targetMtime === undefined ? null : entry.targetMtime
+    return entry.contentMtime === undefined ? null : entry.contentMtime
   }
 
   function validListing(path) {
@@ -375,7 +380,7 @@ PanelBase {
   }
 
   function stampOf(entry) {
-    return entry.mtime + ":" + entry.size
+    return previewCache.contentMtime(entry) + ":" + previewCache.contentSize(entry)
   }
 
   function isLargeListing(path) {
@@ -410,6 +415,9 @@ PanelBase {
         listing.watched = false
       } else if (!listing.watched && root.validListing(key)) {
         listing.watched = true
+        if (key === root.previewPath) {
+          root.requestRead(key, "preview")
+        }
       }
     }
     root.watchedPaths = targets
@@ -435,6 +443,7 @@ PanelBase {
 
   function releaseCaches() {
     preloadTimer.stop()
+    preloadSettleTimer.stop()
     root.preloadImages = []
     root.cache = ({})
     root.readStamps = ({})
@@ -1038,14 +1047,22 @@ PanelBase {
     const path = root.childPath(root.currentPath, entry.name)
     root.previewTarget = path
     root.previewStamp = root.stampOf(entry)
+    if (entry.broken) {
+      root.markPreviewBroken()
+      return
+    }
     if (entry.isDir) {
       root.previewKind = "dir"
       root.previewPath = path
-      if (!entry.broken && root.isEntryReadable(entry) && root.validListing(path)) {
+      if (!root.isEntryReadable(entry)) {
+        root.markPreviewDenied()
+        return
+      }
+      if (root.validListing(path)) {
         root.loadPreview()
         return
       }
-    } else if (!entry.broken) {
+    } else {
       const record = previewCache.get(path, entry)
       if (record) {
         root.applyCachedPreview(path, entry, record)
@@ -1059,8 +1076,8 @@ PanelBase {
     root.previewEntry = entry
     root.previewMime = record.mime
     root.previewMeta = {
-      size: entry.size,
-      mtime: entry.mtime
+      size: previewCache.contentSize(entry),
+      mtime: previewCache.contentMtime(entry)
     }
     if (record.kind === "text") {
       root.previewKind = "text"
@@ -1079,7 +1096,7 @@ PanelBase {
   }
 
   function showNativeImage(path) {
-    root.previewImageStamp = String(root.previewEntry.mtime)
+    root.previewImageStamp = String(previewCache.contentMtime(root.previewEntry))
     root.previewKind = "image"
     root.previewImageSource = "native"
     root.previewImagePath = path
@@ -1196,10 +1213,16 @@ PanelBase {
   }
 
   function preloadOrder() {
+    const ahead = root.fastScroll ? root.preloadReachFast : root.preloadReach
+    const behind = root.fastScroll ? 1 : root.preloadReach
     const out = []
-    for (let step = 1; step <= root.preloadReach; step++) {
-      out.push(root.selectionDirection * step)
-      out.push(-root.selectionDirection * step)
+    for (let step = 1; step <= Math.max(ahead, behind); step++) {
+      if (step <= ahead) {
+        out.push(root.selectionDirection * step)
+      }
+      if (step <= behind) {
+        out.push(-root.selectionDirection * step)
+      }
     }
     return out
   }
@@ -1261,8 +1284,8 @@ PanelBase {
   }
 
   function preloadFile(path, entry, images) {
-    if (entry.size <= root.previewMaxBytes && root.isImageName(entry.name)) {
-      images.push(root.imageUrl(path, String(entry.mtime)))
+    if (previewCache.contentSize(entry) <= root.previewMaxBytes && root.isImageName(entry.name)) {
+      images.push(root.imageUrl(path, String(previewCache.contentMtime(entry))))
     }
     if (previewCache.peek(path, entry)) {
       return
@@ -1278,12 +1301,14 @@ PanelBase {
     const entry = token.entry
     const mime = text.trim().split("\n")[0] || "application/octet-stream"
     token.mime = mime
-    const small = entry.size <= root.previewMaxBytes
+    const small = previewCache.contentSize(entry) <= root.previewMaxBytes
     if (small && root.isImageName(entry.name) && mime.indexOf("image/") === 0) {
       previewCache.put(token.path, entry, {
         kind: "image",
         mime: mime
       })
+    } else if (root.isPdfMime(mime) && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
+      return
     } else if (!small || (code === 0 && !root.isTextMime(mime))) {
       previewCache.put(token.path, entry, {
         kind: "meta",
@@ -1323,10 +1348,12 @@ PanelBase {
     const mime = text.trim().split("\n")[0]
     root.previewMime = mime.length > 0 ? mime : "application/octet-stream"
     root.previewMeta = {
-      size: entry.size,
-      mtime: entry.mtime
+      size: previewCache.contentSize(entry),
+      mtime: previewCache.contentMtime(entry)
     }
-    if (entry.size > root.previewMaxBytes) {
+    if (root.isPdfMime(root.previewMime) && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
+      root.showPdf(path)
+    } else if (previewCache.contentSize(entry) > root.previewMaxBytes) {
       root.applyMeta(job, "")
     } else if (root.isImageName(entry.name) && root.previewMime.indexOf("image/") === 0) {
       previewCache.put(path, entry, {
@@ -1372,8 +1399,8 @@ PanelBase {
   function applyMeta(job, error) {
     root.previewKind = "meta"
     root.previewMeta = {
-      size: job.entry.size,
-      mtime: job.entry.mtime
+      size: previewCache.contentSize(job.entry),
+      mtime: previewCache.contentMtime(job.entry)
     }
     root.previewError = error
     if (error.length === 0) {
@@ -1402,7 +1429,19 @@ PanelBase {
   }
 
   function requestImageConvert(path) {
-    ExplorerPreview.convert(path, root.previewGeneration, root.screenId)
+    ExplorerPreview.convert(path, root.previewGeneration, root.screenId, root.previewMime === "application/pdf")
+  }
+
+  function isPdfMime(mime) {
+    return mime === "application/pdf"
+  }
+
+  function showPdf(path) {
+    root.previewKind = "image"
+    root.previewImageSource = "converted"
+    root.previewImagePath = ""
+    root.previewImageState = "converting"
+    root.requestImageConvert(path)
   }
 
   function finishImageConvert(token, path, tempPath, ok) {
@@ -1463,6 +1502,7 @@ PanelBase {
       "application/x-nix": true,
       "application/x-shellscript": true,
       "application/x-yaml": true,
+      "application/yaml": true,
       "application/toml": true,
       "application/x-python": true,
       "application/x-ruby": true,
@@ -2562,8 +2602,14 @@ PanelBase {
       root.selectionDirection = root.selected >= root.lastSelected ? 1 : -1
       root.lastSelected = root.selected
     }
+    const now = Date.now()
+    root.fastScroll = now - root.lastMoveAt < root.fastScrollGapMs
+    root.lastMoveAt = now
     root.schedulePreview()
-    preloadTimer.restart()
+    preloadSettleTimer.restart()
+    if (root.fastScroll && !preloadTimer.running) {
+      preloadTimer.start()
+    }
   }
 
   Connections {
@@ -2655,6 +2701,14 @@ PanelBase {
 
   Timer {
     id: preloadTimer
+
+    interval: 40
+    running: false
+    onTriggered: root.schedulePreloads()
+  }
+
+  Timer {
+    id: preloadSettleTimer
 
     interval: 150
     running: false
@@ -3246,6 +3300,10 @@ PanelBase {
       return out + column.escapeHtml(name.slice(position))
     }
 
+    function styled(entry) {
+      return column.highlightQuery.length > 0 || entry.isLink
+    }
+
     function linkSuffix(entry) {
       if (!entry.isLink) {
         return ""
@@ -3370,8 +3428,8 @@ PanelBase {
             anchors.right: bookmarkBadge.visible ? bookmarkBadge.left : (lineField.visible ? lineField.left : parent.right)
             anchors.rightMargin: lineField.visible || bookmarkBadge.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
-            text: rowItem.entry ? column.rowText(rowItem.entry.name) + column.linkSuffix(rowItem.entry) : ""
-            textFormat: column.highlightQuery.length > 0 || (rowItem.entry && rowItem.entry.isLink) ? Text.StyledText : Text.PlainText
+            text: rowItem.entry ? (column.styled(rowItem.entry) ? column.rowText(rowItem.entry.name) + column.linkSuffix(rowItem.entry) : rowItem.entry.name) : ""
+            textFormat: rowItem.entry && column.styled(rowItem.entry) ? Text.StyledText : Text.PlainText
             color: root.entryColor(rowItem.entry)
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize

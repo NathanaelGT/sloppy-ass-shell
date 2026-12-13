@@ -314,7 +314,7 @@ Singleton {
     const paths = []
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
-      if (entry.isLink && !entry.broken && entry.targetType === "d") {
+      if (entry.isLink && !entry.broken) {
         paths.push(root.childPath(job.path, entry.name))
       }
     }
@@ -346,7 +346,7 @@ Singleton {
     }
     const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
     pending.pos += chunk.length
-    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%.9Y\t%n", "--"].concat(chunk)
+    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%.9Y\t%s\t%n", "--"].concat(chunk)
     statProc.running = true
   }
 
@@ -362,15 +362,17 @@ Singleton {
       const t2 = t1 < 0 ? -1 : line.indexOf("\t", t1 + 1)
       const t3 = t2 < 0 ? -1 : line.indexOf("\t", t2 + 1)
       const t4 = t3 < 0 ? -1 : line.indexOf("\t", t3 + 1)
-      if (t4 < 0) {
+      const t5 = t4 < 0 ? -1 : line.indexOf("\t", t4 + 1)
+      if (t5 < 0) {
         continue
       }
-      const name = line.slice(t4 + 1)
+      const name = line.slice(t5 + 1)
       targets[root.baseName(name)] = {
         mode: line.slice(0, t1),
         uid: parseInt(line.slice(t1 + 1, t2)),
         gid: parseInt(line.slice(t2 + 1, t3)),
-        mtime: parseFloat(line.slice(t3 + 1, t4))
+        mtime: parseFloat(line.slice(t3 + 1, t4)),
+        size: parseInt(line.slice(t4 + 1, t5))
       }
     }
     for (let i = 0; i < entries.length; i++) {
@@ -380,7 +382,8 @@ Singleton {
         entry.targetMode = target.mode
         entry.targetUid = target.uid
         entry.targetGid = target.gid
-        entry.targetMtime = target.mtime
+        entry.contentMtime = target.mtime
+        entry.contentSize = target.size
       }
     }
   }

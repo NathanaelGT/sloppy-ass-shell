@@ -29,7 +29,11 @@ most one re-read per second per directory), re-read the directory, keep the
 cursor on the same name and re-render a changed selected preview. A directory
 that is cached but not watched is validated by its mtime stamp only, so a
 child file edited in such a directory is noticed when the directory itself next
-changes or becomes watched, not before.
+changes or becomes watched, not before. When such a listing becomes the watched
+preview it is re-read once in the background, so changes made while it was
+unwatched appear without a loading state. Symlinks are stamped with their
+target's mtime and size (one `stat -L` pass per read), so previews of linked
+files and listings of linked directories follow the target.
 
 The four rows above and the four below the cursor are preloaded, direction of
 travel first, together with the row the cursor would land on inside the
@@ -38,7 +42,12 @@ for files, listings for directories (symlinks included, validated by the
 target's mtime from the link pass) of at most 2,000 entries (probed with a capped `find`), and
 hidden decoded images for native formats. Reads and preview jobs run in
 priority queues: the selected row first, preloads last, stale selected jobs
-cancelled when the cursor moves, one job at a time.
+cancelled when the cursor moves; MIME and text jobs run in parallel, and MIME
+for well-known extensions is answered without spawning a process (other text
+files are recognised by `grep -I`). While the cursor moves faster than one row
+per 220 ms the reach becomes 14 rows ahead and 1 behind, re-planned every
+40 ms. PDFs are previewed as an image of the first page (`pdftoppm`, up to
+200 MiB) rendered on selection, not preloaded.
 
 A directory over 20,000 entries is not read for the preview column; the
 column shows a notice until it is entered. The read queue is released when a

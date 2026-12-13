@@ -11,13 +11,51 @@ Singleton {
   signal convertReady(var token, string path, string tempPath, bool ok)
 
   property var jobQueue: []
-  property bool busy: false
   property var pendingConvert: null
   property string tempPath: ""
   property bool tempActive: false
 
+  readonly property var knownMimes: ({
+      txt: "text/plain",
+      log: "text/plain",
+      ini: "text/plain",
+      conf: "text/plain",
+      md: "text/markdown",
+      json: "application/json",
+      yml: "application/yaml",
+      yaml: "application/yaml",
+      toml: "application/toml",
+      js: "text/javascript",
+      mjs: "text/javascript",
+      qml: "text/x-qml",
+      nix: "application/x-nix",
+      py: "text/x-python",
+      rs: "text/rust",
+      go: "text/x-go",
+      sh: "application/x-shellscript",
+      css: "text/css",
+      html: "text/html",
+      xml: "application/xml",
+      csv: "text/csv",
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      gif: "image/gif",
+      webp: "image/webp",
+      svg: "image/svg+xml",
+      pdf: "application/pdf"
+    })
+
+  function knownMime(path) {
+    const cut = path.lastIndexOf(".")
+    if (cut <= path.lastIndexOf("/") + 1) {
+      return ""
+    }
+    return root.knownMimes[path.slice(cut + 1).toLowerCase()] || ""
+  }
+
   function mimeCommand(path) {
-    const script = "if command -v file >/dev/null 2>&1; then exec file -b --mime-type -- \"$1\"; else exec xdg-mime query filetype \"$1\"; fi"
+    const script = "if grep -Iq . \"$1\" 2>/dev/null; then echo text/plain; elif command -v file >/dev/null 2>&1; then exec file -b --mime-type -- \"$1\"; else exec xdg-mime query filetype \"$1\"; fi"
     return ["sh", "-c", script, "sh", path]
   }
 
@@ -51,33 +89,50 @@ Singleton {
   }
 
   function pumpJob() {
-    if (root.busy || root.jobQueue.length === 0) {
+    root.startJob("mime", mimeProc)
+    root.startJob("text", textProc)
+  }
+
+  function startJob(kind, proc) {
+    if (proc.job) {
       return
     }
-    let next = 0
+    let next = -1
     for (let i = 0; i < root.jobQueue.length; i++) {
-      if (!root.jobQueue[i].preload) {
+      const candidate = root.jobQueue[i]
+      if (candidate.kind !== kind) {
+        continue
+      }
+      if (next < 0) {
+        next = i
+      }
+      if (!candidate.preload) {
         next = i
         break
       }
     }
-    const job = root.jobQueue.splice(next, 1)[0]
-    root.busy = true
-    if (job.kind === "mime") {
-      mimeProc.job = job
-      mimeProc.command = root.mimeCommand(job.path)
-      mimeProc.running = true
-    } else {
-      textProc.job = job
-      textProc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
-      textProc.running = true
+    if (next < 0) {
+      return
     }
+    const job = root.jobQueue.splice(next, 1)[0]
+    const known = kind === "mime" ? root.knownMime(job.path) : ""
+    if (known.length > 0) {
+      root.mimeReady(job.token, job.path, 0, known)
+      root.startJob(kind, proc)
+      return
+    }
+    proc.job = job
+    if (kind === "mime") {
+      proc.command = root.mimeCommand(job.path)
+    } else {
+      proc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
+    }
+    proc.running = true
   }
 
   function finishMime(code, text) {
     const job = mimeProc.job
     mimeProc.job = null
-    root.busy = false
     if (job) {
       root.mimeReady(job.token, job.path, code, text)
     }
@@ -87,7 +142,6 @@ Singleton {
   function finishText(code, text) {
     const job = textProc.job
     textProc.job = null
-    root.busy = false
     if (job) {
       root.textReady(job.token, job.path, code, text)
     }
@@ -98,9 +152,10 @@ Singleton {
     return "/tmp/opencode/explorer-preview-" + Quickshell.processId + "-" + (screenId.length > 0 ? screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
   }
 
-  function convert(path, token, screenId) {
+  function convert(path, token, screenId, pdf) {
     root.pendingConvert = {
       path: path,
+      pdf: pdf === true,
       token: token,
       tempPath: root.tempPathFor(screenId)
     }
@@ -121,7 +176,7 @@ Singleton {
       return
     }
     convertProc.job = job
-    convertProc.command = ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + job.tempPath]
+    convertProc.command = job.pdf ? ["pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "1024", job.path, job.tempPath.slice(0, -4)] : ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + job.tempPath]
     root.tempPath = job.tempPath
     root.tempActive = true
     convertProc.running = true

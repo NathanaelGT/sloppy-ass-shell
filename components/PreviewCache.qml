@@ -14,9 +14,17 @@ QtObject {
     return cut <= 0 ? "/" : path.slice(0, cut)
   }
 
+  function contentMtime(entry) {
+    return entry.contentMtime === undefined ? entry.mtime : entry.contentMtime
+  }
+
+  function contentSize(entry) {
+    return entry.contentSize === undefined ? entry.size : entry.contentSize
+  }
+
   function get(path, entry) {
     const record = root.records.get(path)
-    if (!record || record.mtime !== entry.mtime || record.size !== entry.size) {
+    if (!record || record.mtime !== root.contentMtime(entry) || record.size !== root.contentSize(entry)) {
       root.records.delete(path)
       root.misses += 1
       return null
@@ -29,12 +37,12 @@ QtObject {
 
   function peek(path, entry) {
     const record = root.records.get(path)
-    return record && record.mtime === entry.mtime && record.size === entry.size ? record : null
+    return record && record.mtime === root.contentMtime(entry) && record.size === root.contentSize(entry) ? record : null
   }
 
   function put(path, entry, record) {
-    record.mtime = entry.mtime
-    record.size = entry.size
+    record.mtime = root.contentMtime(entry)
+    record.size = root.contentSize(entry)
     root.records.delete(path)
     root.records.set(path, record)
     while (root.records.size > root.capacity) {
