@@ -3118,6 +3118,7 @@ PanelBase {
     signal rowActivated(int index)
 
     readonly property int rowHeight: root.rowHeight
+    readonly property int iconSize: Math.round(16 * Theme.scale)
     readonly property int headerHeight: headerLabel.length > 0 ? Math.round(20 * Theme.scale) : 0
     readonly property int count: entries ? entries.length : 0
     readonly property int viewportRows: Math.max(1, Math.floor(view.height / rowHeight))
@@ -3272,9 +3273,25 @@ PanelBase {
             color: rowItem.entryIndex === column.cursor ? Theme.surface : (rowHover.containsMouse ? Theme.surface : "transparent")
           }
 
-          Text {
+          Image {
+            id: rowIcon
+
             anchors.left: parent.left
             anchors.leftMargin: Math.round(10 * Theme.scale)
+            anchors.verticalCenter: parent.verticalCenter
+            width: column.iconSize
+            height: column.iconSize
+            source: rowItem.entry ? MaterialIcons.url(rowItem.entry.name, rowItem.entry.isDir && !rowItem.entry.broken) : ""
+            sourceSize.width: column.iconSize * 2
+            sourceSize.height: column.iconSize * 2
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            opacity: rowItem.entry && (rowItem.entry.broken || !root.isEntryReadable(rowItem.entry)) ? 0.5 : 1
+          }
+
+          Text {
+            anchors.left: rowIcon.right
+            anchors.leftMargin: Math.round(6 * Theme.scale)
             anchors.right: bookmarkBadge.visible ? bookmarkBadge.left : (lineField.visible ? lineField.left : parent.right)
             anchors.rightMargin: lineField.visible || bookmarkBadge.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
