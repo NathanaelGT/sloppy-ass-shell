@@ -1,0 +1,210 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+  id: root
+
+  signal mimeReady(var token, string path, int code, string text)
+  signal textReady(var token, string path, int code, string text)
+  signal convertReady(var token, string path, string tempPath, bool ok)
+
+  property var pendingJob: null
+  property bool busy: false
+  property var pendingConvert: null
+  property string tempPath: ""
+  property bool tempActive: false
+
+  function mimeCommand(path) {
+    const script = "if command -v file >/dev/null 2>&1; then exec file -b --mime-type -- \"$1\"; else exec xdg-mime query filetype \"$1\"; fi"
+    return ["sh", "-c", script, "sh", path]
+  }
+
+  function requestMime(path, token) {
+    root.pendingJob = {
+      kind: "mime",
+      path: path,
+      token: token
+    }
+    root.pumpJob()
+  }
+
+  function requestText(path, token) {
+    root.pendingJob = {
+      kind: "text",
+      path: path,
+      token: token
+    }
+    root.pumpJob()
+  }
+
+  function clearPending() {
+    root.pendingJob = null
+  }
+
+  function pumpJob() {
+    if (root.busy) {
+      return
+    }
+    const job = root.pendingJob
+    root.pendingJob = null
+    if (!job) {
+      return
+    }
+    root.busy = true
+    if (job.kind === "mime") {
+      mimeProc.job = job
+      mimeProc.command = root.mimeCommand(job.path)
+      mimeProc.running = true
+    } else {
+      textProc.job = job
+      textProc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
+      textProc.running = true
+    }
+  }
+
+  function finishMime(code, text) {
+    const job = mimeProc.job
+    mimeProc.job = null
+    root.busy = false
+    if (job) {
+      root.mimeReady(job.token, job.path, code, text)
+    }
+    root.pumpJob()
+  }
+
+  function finishText(code, text) {
+    const job = textProc.job
+    textProc.job = null
+    root.busy = false
+    if (job) {
+      root.textReady(job.token, job.path, code, text)
+    }
+    root.pumpJob()
+  }
+
+  function tempPathFor(screenId) {
+    return "/tmp/opencode/explorer-preview-" + Quickshell.processId + "-" + (screenId.length > 0 ? screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
+  }
+
+  function convert(path, token, screenId) {
+    root.pendingConvert = {
+      path: path,
+      token: token,
+      tempPath: root.tempPathFor(screenId)
+    }
+    root.pumpConvert()
+  }
+
+  function clearConvertQueue() {
+    root.pendingConvert = null
+  }
+
+  function pumpConvert() {
+    if (convertProc.running) {
+      return
+    }
+    const job = root.pendingConvert
+    root.pendingConvert = null
+    if (!job) {
+      return
+    }
+    convertProc.job = job
+    convertProc.command = ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + job.tempPath]
+    root.tempPath = job.tempPath
+    root.tempActive = true
+    convertProc.running = true
+  }
+
+  function finishConvert(code) {
+    const job = convertProc.job
+    convertProc.job = null
+    if (job) {
+      root.convertReady(job.token, job.path, job.tempPath, code === 0)
+    }
+    root.pumpConvert()
+  }
+
+  function stopConvert() {
+    root.pendingConvert = null
+    if (convertProc.running) {
+      convertProc.running = false
+    }
+    root.discardTemp()
+    tempCleanTimer.restart()
+  }
+
+  function discardTemp() {
+    if (!root.tempActive) {
+      return
+    }
+    Quickshell.execDetached(["rm", "-f", "--", root.tempPath])
+    root.tempActive = false
+  }
+
+  function discardTempNow() {
+    Quickshell.execDetached(["rm", "-f", "--", root.tempPath])
+    root.tempActive = false
+  }
+
+  Timer {
+    id: tempCleanTimer
+
+    interval: 250
+    running: false
+    onTriggered: root.discardTempNow()
+  }
+
+  Process {
+    id: mimeProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: mimeOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishMime(code, mimeOut.text)
+  }
+
+  Process {
+    id: textProc
+
+    property var job: null
+
+    running: false
+    environment: ({
+        "COLORTERM": "truecolor"
+      })
+    stdout: StdioCollector {
+      id: textOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishText(code, textOut.text)
+  }
+
+  Process {
+    id: convertProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishConvert(code)
+  }
+}

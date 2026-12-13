@@ -52,14 +52,9 @@ PanelBase {
   property string previewImagePath: ""
   property string previewImageState: ""
   property string previewImageSource: ""
-  property bool previewTempActive: false
+  property var previewEntry: null
   property int previewGeneration: 0
-  property var previewQueued: null
-  property var previewJob: null
-  property var convertQueued: null
-  property bool previewBusy: false
   readonly property int previewMaxBytes: 1048576
-  readonly property string previewTempPath: "/tmp/opencode/explorer-preview-" + Quickshell.processId + "-" + (root.screenId.length > 0 ? root.screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
   property string pendingSelectName: ""
   property bool showHidden: true
   property var cursorMemory: ({})
@@ -817,7 +812,7 @@ PanelBase {
     root.previewImagePath = ""
     root.previewImageState = ""
     root.previewImageSource = ""
-    root.previewTempActive = false
+    root.previewEntry = null
     root.previewEntries = []
     root.previewAll = []
     root.previewPath = ""
@@ -828,10 +823,10 @@ PanelBase {
 
   function invalidatePreview() {
     root.previewGeneration += 1
-    root.previewQueued = null
-    root.convertQueued = null
+    ExplorerPreview.clearPending()
+    ExplorerPreview.clearConvertQueue()
     previewTimer.stop()
-    root.removePreviewTemp()
+    ExplorerPreview.discardTemp()
     root.resetPreview()
   }
 
@@ -906,12 +901,8 @@ PanelBase {
       root.loadPreviewDir(path)
       return
     }
-    root.previewQueued = {
-      path: path,
-      gen: root.previewGeneration,
-      entry: entry
-    }
-    root.pumpPreview()
+    root.previewEntry = entry
+    ExplorerPreview.requestMime(path, root.previewGeneration)
   }
 
   function loadPreviewDir(path) {
@@ -930,89 +921,58 @@ PanelBase {
     root.enqueueRead(path, "preview")
   }
 
-  function mimeCommand(path) {
-    const script = "if command -v file >/dev/null 2>&1; then exec file -b --mime-type -- \"$1\"; else exec xdg-mime query filetype \"$1\"; fi"
-    return ["sh", "-c", script, "sh", path]
-  }
-
-  function pumpPreview() {
-    if (root.previewBusy) {
+  function finishMime(token, path, code, text) {
+    const entry = root.previewEntry
+    if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
       return
     }
-    const job = root.previewQueued
-    root.previewQueued = null
-    if (!job) {
-      return
+    const job = {
+      path: path,
+      gen: token,
+      entry: entry
     }
-    if (job.gen !== root.previewGeneration || job.path !== root.previewTarget) {
-      root.pumpPreview()
-      return
+    const mime = text.trim().split("\n")[0]
+    root.previewMime = mime.length > 0 ? mime : "application/octet-stream"
+    root.previewMeta = {
+      size: entry.size,
+      mtime: entry.mtime
     }
-    root.previewBusy = true
-    root.previewJob = job
-    mimeProc.job = job
-    mimeProc.command = root.mimeCommand(job.path)
-    mimeProc.running = true
-  }
-
-  function finishMime(code, text) {
-    const job = root.previewJob
-    root.previewBusy = false
-    root.previewJob = null
-    mimeProc.job = null
-    if (job && job.gen === root.previewGeneration && job.path === root.previewTarget) {
-      const mime = text.trim().split("\n")[0]
-      root.previewMime = mime.length > 0 ? mime : "application/octet-stream"
-      root.previewMeta = {
-        size: job.entry.size,
-        mtime: job.entry.mtime
-      }
-      if (job.entry.size > root.previewMaxBytes) {
-        root.applyMeta(job, "")
-      } else if (root.isImageName(job.entry.name) && root.previewMime.indexOf("image/") === 0) {
-        const source = root.fileUri(job.path)
-        root.previewKind = "image"
-        root.previewImagePath = job.path
-        root.previewImageSource = "native"
-        if (previewImage.source === source && previewImage.status === Image.Error) {
-          root.previewImageState = "converting"
-          root.requestImageConvert(job.path)
-        } else {
-          root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
-        }
-      } else if (code === 0 && root.isTextMime(root.previewMime)) {
-        root.startText(job)
-        return
+    if (entry.size > root.previewMaxBytes) {
+      root.applyMeta(job, "")
+    } else if (root.isImageName(entry.name) && root.previewMime.indexOf("image/") === 0) {
+      const source = root.fileUri(path)
+      root.previewKind = "image"
+      root.previewImagePath = path
+      root.previewImageSource = "native"
+      if (previewImage.source === source && previewImage.status === Image.Error) {
+        root.previewImageState = "converting"
+        root.requestImageConvert(path)
       } else {
-        root.applyMeta(job, code === 0 ? "" : "Cannot read file type")
+        root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
       }
+    } else if (code === 0 && root.isTextMime(root.previewMime)) {
+      ExplorerPreview.requestText(path, token)
+    } else {
+      root.applyMeta(job, code === 0 ? "" : "Cannot read file type")
     }
-    root.pumpPreview()
   }
 
-  function startText(job) {
-    root.previewBusy = true
-    root.previewJob = job
-    batProc.job = job
-    batProc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
-    batProc.running = true
-  }
-
-  function finishText(code, text) {
-    const job = root.previewJob
-    root.previewBusy = false
-    root.previewJob = null
-    batProc.job = null
-    if (job && job.gen === root.previewGeneration && job.path === root.previewTarget) {
-      if (code === 0) {
-        root.previewKind = "text"
-        root.previewLineCount = root.countLines(text)
-        root.previewText = ansiText.toRich(text)
-      } else {
-        root.applyMeta(job, "Preview failed")
-      }
+  function finishText(token, path, code, text) {
+    const entry = root.previewEntry
+    if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
+      return
     }
-    root.pumpPreview()
+    if (code === 0) {
+      root.previewKind = "text"
+      root.previewLineCount = root.countLines(text)
+      root.previewText = ansiText.toRich(text)
+    } else {
+      root.applyMeta({
+        path: path,
+        gen: token,
+        entry: entry
+      }, "Preview failed")
+    }
   }
 
   function applyMeta(job, error) {
@@ -1033,7 +993,7 @@ PanelBase {
       root.previewImageState = "error"
       root.previewError = "Cannot render this image"
       root.previewReason = "image-unsupported"
-      root.removePreviewTemp(false)
+      ExplorerPreview.discardTemp()
       return
     }
     root.previewImageState = "converting"
@@ -1041,38 +1001,13 @@ PanelBase {
   }
 
   function requestImageConvert(path) {
-    root.convertQueued = {
-      path: path,
-      gen: root.previewGeneration
-    }
-    root.pumpImageConvert()
+    ExplorerPreview.convert(path, root.previewGeneration, root.screenId)
   }
 
-  function pumpImageConvert() {
-    if (convertProc.running) {
-      return
-    }
-    const job = root.convertQueued
-    root.convertQueued = null
-    if (!job) {
-      return
-    }
-    if (job.gen !== root.previewGeneration || job.path !== root.previewTarget || root.previewKind !== "image") {
-      root.pumpImageConvert()
-      return
-    }
-    convertProc.job = job
-    convertProc.command = ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + root.previewTempPath]
-    root.previewTempActive = true
-    convertProc.running = true
-  }
-
-  function finishImageConvert(code) {
-    const job = convertProc.job
-    convertProc.job = null
-    if (job && job.gen === root.previewGeneration && job.path === root.previewTarget && root.previewKind === "image") {
-      if (code === 0) {
-        root.previewImagePath = root.previewTempPath
+  function finishImageConvert(token, path, tempPath, ok) {
+    if (token === root.previewGeneration && path === root.previewTarget && root.previewKind === "image") {
+      if (ok) {
+        root.previewImagePath = tempPath
         root.previewImageSource = "converted"
         root.previewImageState = "loading"
       } else {
@@ -1081,29 +1016,15 @@ PanelBase {
         root.previewImageSource = ""
         root.previewError = "Cannot render this image"
         root.previewReason = "image-unsupported"
-        root.removePreviewTemp(false)
+        ExplorerPreview.discardTemp()
       }
     } else {
-      root.removePreviewTemp(true)
+      ExplorerPreview.discardTempNow()
     }
-    root.pumpImageConvert()
   }
 
   function stopImageConvert() {
-    root.convertQueued = null
-    if (convertProc.running) {
-      convertProc.running = false
-    }
-    root.removePreviewTemp(false)
-    tempCleanTimer.restart()
-  }
-
-  function removePreviewTemp(force) {
-    if (!force && !root.previewTempActive) {
-      return
-    }
-    Quickshell.execDetached(["rm", "-f", "--", root.previewTempPath])
-    root.previewTempActive = false
+    ExplorerPreview.stopConvert()
   }
 
   function countLines(text) {
@@ -2237,6 +2158,22 @@ PanelBase {
     }
   }
 
+  Connections {
+    target: ExplorerPreview
+
+    function onMimeReady(token, path, code, text) {
+      root.finishMime(token, path, code, text)
+    }
+
+    function onTextReady(token, path, code, text) {
+      root.finishText(token, path, code, text)
+    }
+
+    function onConvertReady(token, path, tempPath, ok) {
+      root.finishImageConvert(token, path, tempPath, ok)
+    }
+  }
+
   Timer {
     id: flashTimer
 
@@ -2283,16 +2220,6 @@ PanelBase {
     }
   }
 
-  Timer {
-    id: tempCleanTimer
-
-    interval: 250
-    running: false
-    onTriggered: if (!root.open) {
-      root.removePreviewTemp(true)
-    }
-  }
-
   Process {
     id: jumpProc
 
@@ -2306,58 +2233,6 @@ PanelBase {
       waitForEnd: true
     }
     onExited: code => root.finishBookmarkJump(code)
-  }
-
-  Process {
-    id: mimeProc
-
-    property var job: null
-
-    running: false
-    stdout: StdioCollector {
-      id: mimeOut
-
-      waitForEnd: true
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: code => root.finishMime(code, mimeOut.text)
-  }
-
-  Process {
-    id: batProc
-
-    property var job: null
-
-    running: false
-    environment: ({
-        "COLORTERM": "truecolor"
-      })
-    stdout: StdioCollector {
-      id: batOut
-
-      waitForEnd: true
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: code => root.finishText(code, batOut.text)
-  }
-
-  Process {
-    id: convertProc
-
-    property var job: null
-
-    running: false
-    stdout: StdioCollector {
-      waitForEnd: true
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: code => root.finishImageConvert(code)
   }
 
   overlayData: Item {

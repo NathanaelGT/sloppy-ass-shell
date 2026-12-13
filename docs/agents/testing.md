@@ -77,6 +77,8 @@ virtualized visible-row slice. The directory engine behind these seams — the r
 queue, chunked parse, `/etc/passwd` + `/etc/group` + `/proc/self/status` maps, the
 bounded `stat -L` link pass and the visible-count queue — is
 `services/ExplorerDir.qml`; the panel keeps its cache, sort and staleness policy.
+The preview engine (MIME probing, `bat` text, the `magick` WebP→PNG fallback and
+its temp file) is `services/ExplorerPreview.qml`.
 Symlinks are followed for classification
 (`find -H` on the starting point, `%Y` for each child's target type), so a
 symlink to a directory counts as a directory; `explorerState` reports the
