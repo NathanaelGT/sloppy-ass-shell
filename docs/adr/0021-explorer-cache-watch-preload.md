@@ -31,9 +31,11 @@ that is cached but not watched is validated by its mtime stamp only, so a
 child file edited in such a directory is noticed when the directory itself next
 changes or becomes watched, not before.
 
-The two rows above and the two below the cursor are preloaded, direction of
-travel first: MIME and `bat` text for files, listings for non-symlink
-directories of at most 2,000 entries (probed with a capped `find`), and
+The four rows above and the four below the cursor are preloaded, direction of
+travel first, together with the row the cursor would land on inside the
+previewed directory (its remembered row, else the first): MIME and `bat` text
+for files, listings for directories (symlinks included, validated by the
+target's mtime from the link pass) of at most 2,000 entries (probed with a capped `find`), and
 hidden decoded images for native formats. Reads and preview jobs run in
 priority queues: the selected row first, preloads last, stale selected jobs
 cancelled when the cursor moves, one job at a time.

@@ -346,7 +346,7 @@ Singleton {
     }
     const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
     pending.pos += chunk.length
-    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%n", "--"].concat(chunk)
+    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%.9Y\t%n", "--"].concat(chunk)
     statProc.running = true
   }
 
@@ -361,14 +361,16 @@ Singleton {
       const t1 = line.indexOf("\t")
       const t2 = t1 < 0 ? -1 : line.indexOf("\t", t1 + 1)
       const t3 = t2 < 0 ? -1 : line.indexOf("\t", t2 + 1)
-      if (t3 < 0) {
+      const t4 = t3 < 0 ? -1 : line.indexOf("\t", t3 + 1)
+      if (t4 < 0) {
         continue
       }
-      const name = line.slice(t3 + 1)
+      const name = line.slice(t4 + 1)
       targets[root.baseName(name)] = {
         mode: line.slice(0, t1),
         uid: parseInt(line.slice(t1 + 1, t2)),
-        gid: parseInt(line.slice(t2 + 1, t3))
+        gid: parseInt(line.slice(t2 + 1, t3)),
+        mtime: parseFloat(line.slice(t3 + 1, t4))
       }
     }
     for (let i = 0; i < entries.length; i++) {
@@ -378,6 +380,7 @@ Singleton {
         entry.targetMode = target.mode
         entry.targetUid = target.uid
         entry.targetGid = target.gid
+        entry.targetMtime = target.mtime
       }
     }
   }

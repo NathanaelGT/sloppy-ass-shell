@@ -53,8 +53,8 @@ PanelBase {
     if (root.previewKind === "text" && root.previewLineCount === 0) {
       return "Empty file"
     }
-    if (root.previewKind === "dir" && root.previewError.length === 0 && !root.loadingPreview && root.previewEntries.length === 0 && root.previewPath.length > 0) {
-      return "Empty"
+    if (root.previewKind === "dir" && root.previewError.length === 0 && root.previewEntries.length === 0 && root.previewPath.length > 0) {
+      return root.loadingPreview || previewTimer.running ? "Loading…" : "Empty"
     }
     return ""
   }
@@ -162,7 +162,7 @@ PanelBase {
   property int selectionDirection: 1
   property int lastSelected: -1
   property var preloadImages: []
-  readonly property int preloadReach: 2
+  readonly property int preloadReach: 4
   readonly property int preloadDirItems: 2000
   property int refreshIndex: -1
   readonly property int largeDirItems: 20000
@@ -348,7 +348,14 @@ PanelBase {
 
   function stampFor(path) {
     const entry = root.entryFor(path)
-    return entry && !entry.isLink ? entry.mtime : null
+    return entry ? root.stampMtime(entry) : null
+  }
+
+  function stampMtime(entry) {
+    if (!entry.isLink) {
+      return entry.mtime
+    }
+    return entry.targetMtime === undefined ? null : entry.targetMtime
   }
 
   function validListing(path) {
@@ -360,7 +367,7 @@ PanelBase {
       return listing
     }
     const entry = root.entryFor(path)
-    if (entry && !entry.isLink && listing.stamp !== null && entry.mtime === listing.stamp) {
+    if (entry && listing.stamp !== null && root.stampMtime(entry) === listing.stamp) {
       return listing
     }
     delete root.cache[path]
@@ -1242,7 +1249,7 @@ PanelBase {
   }
 
   function preloadDir(path, entry) {
-    if (entry.isLink || root.validListing(path)) {
+    if (root.validListing(path)) {
       return
     }
     const probed = root.probeCache[path]
@@ -2329,6 +2336,7 @@ PanelBase {
       previewTarget: root.previewTarget,
       previewMime: root.previewMime,
       previewLineCount: root.previewLineCount,
+      previewPlaceholder: root.previewPlaceholder,
       previewError: root.previewError,
       previewReason: root.previewReason,
       previewImageState: root.previewImageState,
@@ -2878,7 +2886,6 @@ PanelBase {
           cursor: root.selected
           clickable: true
           highlightQuery: root.searchQuery
-          showLinkTarget: true
           linemode: root.linemode
           basePath: root.currentPath
           headerLabel: root.sortLabel()
@@ -3166,7 +3173,6 @@ PanelBase {
     property bool clickable: false
     property string emptyText: ""
     property string highlightQuery: ""
-    property bool showLinkTarget: false
     property string linemode: ""
     property string basePath: ""
     property string headerLabel: ""
@@ -3244,7 +3250,7 @@ PanelBase {
       if (!entry.isLink) {
         return ""
       }
-      if (!column.showLinkTarget || entry.linkTarget.length === 0) {
+      if (entry.linkTarget.length === 0) {
         return " →"
       }
       return " <font color=\"" + Theme.overlay + "\">→ " + column.escapeHtml(entry.linkTarget) + "</font>"
@@ -3365,7 +3371,7 @@ PanelBase {
             anchors.rightMargin: lineField.visible || bookmarkBadge.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
             text: rowItem.entry ? column.rowText(rowItem.entry.name) + column.linkSuffix(rowItem.entry) : ""
-            textFormat: column.highlightQuery.length > 0 || column.showLinkTarget ? Text.StyledText : Text.PlainText
+            textFormat: column.highlightQuery.length > 0 || (rowItem.entry && rowItem.entry.isLink) ? Text.StyledText : Text.PlainText
             color: root.entryColor(rowItem.entry)
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
