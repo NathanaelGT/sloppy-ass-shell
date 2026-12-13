@@ -40,8 +40,17 @@ Singleton {
   property bool probeBusy: false
 
   property var headQueue: []
+  property var archiveWaits: []
 
   function request(path, role, owner) {
+    if (ExplorerArchive.contains(path)) {
+      root.archiveRequest({
+        kind: "read",
+        path: path,
+        owner: owner
+      })
+      return
+    }
     const active = root.activeJob
     if (active && active.owner === owner && active.path === path) {
       return
@@ -63,6 +72,31 @@ Singleton {
     root.pumpRead()
   }
 
+  function archiveRequest(job) {
+    if (!ExplorerArchive.ready(job.path)) {
+      root.archiveWaits.push(job)
+      return
+    }
+    const listing = ExplorerArchive.listing(job.path)
+    Qt.callLater(() => {
+      if (job.kind === "probe") {
+        root.probeReady(job.path, listing ? Math.min(listing.length, root.probeLimit - 1) : 0)
+      } else {
+        job.owner.receiveRead(job.path, listing ? listing.slice() : [], listing === null, 0, 0)
+      }
+    })
+  }
+
+  function serveArchiveWaits() {
+    const waits = root.archiveWaits
+    root.archiveWaits = []
+    waits.forEach(job => {
+      if (ExplorerArchive.contains(job.path)) {
+        root.archiveRequest(job)
+      }
+    })
+  }
+
   function clearReadQueue() {
     root.readQueue = []
   }
@@ -72,6 +106,13 @@ Singleton {
   }
 
   function requestProbe(path, urgent) {
+    if (ExplorerArchive.contains(path)) {
+      root.archiveRequest({
+        kind: "probe",
+        path: path
+      })
+      return
+    }
     const at = root.probeQueue.indexOf(path)
     if (at >= 0) {
       if (!urgent || at === 0) {
@@ -88,6 +129,9 @@ Singleton {
   }
 
   function requestHead(path, role, owner, count, reverse, hidden) {
+    if (ExplorerArchive.contains(path)) {
+      return
+    }
     root.headQueue = root.headQueue.filter(job => job.owner !== owner || job.role !== role)
     root.headQueue.push({
       path: path,
@@ -457,6 +501,13 @@ Singleton {
   function requestCounts(paths) {
     for (let i = 0; i < paths.length; i++) {
       const path = paths[i]
+      if (ExplorerArchive.contains(path)) {
+        const listing = ExplorerArchive.listing(path)
+        if (listing) {
+          root.countReady(path, listing.length)
+        }
+        continue
+      }
       if (root.countQueue.indexOf(path) >= 0) {
         continue
       }
@@ -499,6 +550,14 @@ Singleton {
     interval: 0
     running: false
     onTriggered: root.parseChunk()
+  }
+
+  Connections {
+    target: ExplorerArchive
+
+    function onIndexed(archive) {
+      root.serveArchiveWaits()
+    }
   }
 
   Process {

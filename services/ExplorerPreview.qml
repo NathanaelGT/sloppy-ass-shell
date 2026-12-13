@@ -172,15 +172,15 @@ Singleton {
     }
     proc.job = job
     if (kind === "mime") {
-      proc.command = root.mimeCommand(job.path)
+      proc.command = root.mimeCommand(ExplorerArchive.sourcePath(job.path))
     } else if (kind === "thumb") {
       root.thumbSeq += 1
       job.file = root.thumbDir + "/" + root.thumbSeq + ".webp"
-      proc.command = [root.thumbScript, job.options.source, job.path, job.file, String(job.options.width), String(job.options.height), String(job.options.page)]
+      proc.command = [root.thumbScript, job.options.source, ExplorerArchive.sourcePath(job.path), job.file, String(job.options.width), String(job.options.height), String(job.options.page)]
     } else if (kind === "sqlite") {
-      proc.command = [root.sqliteScript, job.path]
+      proc.command = [root.sqliteScript, ExplorerArchive.sourcePath(job.path)]
     } else {
-      proc.command = root.textCommand(job.path, job.options.lines, job.options.count)
+      proc.command = root.textCommand(ExplorerArchive.sourcePath(job.path), job.options.lines, job.options.count)
     }
     proc.running = true
   }
@@ -272,7 +272,7 @@ Singleton {
       return
     }
     convertProc.job = job
-    convertProc.command = ["sh", "-c", "mkdir -p \"${2%/*}\" && exec magick \"$1[0]\" -thumbnail '1024x1024>' \"png:$2\"", "sh", job.path, job.tempPath]
+    convertProc.command = ["sh", "-c", "mkdir -p \"${2%/*}\" && exec magick \"$1[0]\" -thumbnail '1024x1024>' \"png:$2\"", "sh", ExplorerArchive.sourcePath(job.path), job.tempPath]
     root.tempPath = job.tempPath
     root.tempActive = true
     convertProc.running = true

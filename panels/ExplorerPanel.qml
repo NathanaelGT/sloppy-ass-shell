@@ -459,7 +459,7 @@ PanelBase {
     }
     const add = path => {
       const listing = root.cache[path]
-      if (path.length > 0 && out.indexOf(path) < 0 && !root.isLargeListing(path) && !(listing && listing.denied)) {
+      if (path.length > 0 && out.indexOf(path) < 0 && !root.isLargeListing(path) && !(listing && listing.denied) && !ExplorerArchive.contains(path)) {
         out.push(path)
       }
     }
@@ -514,6 +514,7 @@ PanelBase {
     root.probeCache = ({})
     root.headCache = ({})
     previewCache.clear()
+    ExplorerArchive.reset()
     root.updateWatch()
   }
 
@@ -582,8 +583,8 @@ PanelBase {
       root.slowPreview = false
       previewSlowTimer.stop()
       if (listing.denied) {
-        root.previewError = "Permission denied"
-        root.previewReason = "permission-denied"
+        root.previewError = root.deniedText(root.previewPath)
+        root.previewReason = ExplorerArchive.contains(root.previewPath) ? "archive-error" : "permission-denied"
       }
     }
   }
@@ -766,6 +767,20 @@ PanelBase {
     return perm & 7
   }
 
+  function opensAsDir(entry) {
+    return entry.isDir || ExplorerArchive.browsable(entry)
+  }
+
+  function registerArchive(path, entry) {
+    if (!entry.isDir && ExplorerArchive.browsable(entry)) {
+      ExplorerArchive.register(path, entry)
+    }
+  }
+
+  function deniedText(path) {
+    return ExplorerArchive.errorText(path) || "Permission denied"
+  }
+
   function isEntryReadable(entry) {
     if (!entry || !entry.isDir || ExplorerDir.selfUid === 0 || ExplorerDir.selfUid < 0) {
       return true
@@ -868,6 +883,9 @@ PanelBase {
   }
 
   function beginDrag(path) {
+    if (ExplorerArchive.contains(path)) {
+      return
+    }
     root.dragActive = true
     root.dragPath = path
   }
@@ -1204,7 +1222,8 @@ PanelBase {
       root.markPreviewBroken()
       return
     }
-    if (entry.isDir) {
+    if (root.opensAsDir(entry)) {
+      root.registerArchive(path, entry)
       root.previewKind = "dir"
       root.previewPath = path
       if (!root.isEntryReadable(entry)) {
@@ -1252,7 +1271,7 @@ PanelBase {
   }
 
   function imageUrl(path, stamp) {
-    return root.fileUri(path) + (stamp.length > 0 ? "?m=" + stamp : "")
+    return root.fileUri(ExplorerArchive.sourcePath(path)) + (stamp.length > 0 ? "?m=" + stamp : "")
   }
 
   function showNativeImage(path) {
@@ -1316,7 +1335,7 @@ PanelBase {
       root.markPreviewBroken()
       return
     }
-    if (entry.isDir) {
+    if (root.opensAsDir(entry)) {
       if (!root.isEntryReadable(entry)) {
         root.markPreviewDenied()
         return
@@ -1325,14 +1344,26 @@ PanelBase {
       return
     }
     root.previewEntry = entry
+    if (ExplorerArchive.contains(path)) {
+      if (entry.isLink || entry.size > ExplorerArchive.extractLimit) {
+        root.applyMeta({
+          path: path,
+          gen: root.previewGeneration,
+          entry: entry
+        }, "")
+        return
+      }
+      ExplorerArchive.extract(path)
+      return
+    }
     ExplorerPreview.requestMime(path, root.previewGeneration)
   }
 
   function loadPreviewDir(path) {
     const hit = root.validListing(path)
     if (hit) {
-      root.previewError = hit.denied ? "Permission denied" : ""
-      root.previewReason = hit.denied ? "permission-denied" : ""
+      root.previewError = hit.denied ? root.deniedText(path) : ""
+      root.previewReason = hit.denied ? (ExplorerArchive.contains(path) ? "archive-error" : "permission-denied") : ""
       root.updateWatch()
       root.loadingPreview = true
       root.deliver("preview", path, hit)
@@ -1376,6 +1407,22 @@ PanelBase {
     if (probed <= root.largeDirItems) {
       root.enqueueRead(path, "preview")
     }
+  }
+
+  function finishExtract(path, file, error) {
+    const entry = root.previewEntry
+    if (!entry || path !== root.previewTarget) {
+      return
+    }
+    if (error.length > 0) {
+      root.applyMeta({
+        path: path,
+        gen: root.previewGeneration,
+        entry: entry
+      }, error)
+      return
+    }
+    ExplorerPreview.requestMime(path, root.previewGeneration)
   }
 
   function receiveProbe(path, count) {
@@ -1437,6 +1484,9 @@ PanelBase {
       return
     }
     const path = root.childPath(dir, entry.name)
+    if (ExplorerArchive.browsable(entry) || ExplorerArchive.contains(path)) {
+      return
+    }
     if (entry.isDir) {
       root.preloadDir(path, entry)
     } else {
@@ -1508,6 +1558,9 @@ PanelBase {
       return
     }
     const path = root.childPath(root.previewPath, entry.name)
+    if (ExplorerArchive.browsable(entry) || ExplorerArchive.contains(path)) {
+      return
+    }
     if (entry.isDir) {
       root.preloadDir(path, entry)
       if (root.wantsHead(path) && !root.validHead(path)) {
@@ -1730,7 +1783,7 @@ PanelBase {
       owner: root,
       seq: root.tableSeq,
       withCount: !root.tableCursor && (root.tableFilter.length > 0 || table.count < 0)
-    }, root.previewTarget, {
+    }, ExplorerArchive.sourcePath(root.previewTarget), {
       table: table,
       sort: root.tableSort,
       desc: root.tableDesc,
@@ -2125,7 +2178,7 @@ PanelBase {
     if (root.previewKind === "text" && root.previewTotalLines > 0) {
       return (Math.floor(textPreview.contentY / root.textLineHeight) + 1) + "/" + root.formatCount(root.previewTotalLines)
     }
-    if (root.previewKind === "dir" && entry.isDir && root.previewReason === "" && !root.loadingPreview && root.previewEntries.length > 0 && !(root.probeCache[path] > root.largeDirItems)) {
+    if (root.previewKind === "dir" && root.opensAsDir(entry) && root.previewReason === "" && !root.loadingPreview && root.previewEntries.length > 0 && !(root.probeCache[path] > root.largeDirItems)) {
       const row = previewColumn.pointerRow >= 0 && previewColumn.pointerRow < root.previewEntries.length ? previewColumn.pointerRow : Math.floor(previewColumn.contentY / root.rowHeight)
       return (row + 1) + "/" + root.formatCount(root.previewEntries.length)
     }
@@ -2281,6 +2334,10 @@ PanelBase {
       root.flashBookmarkHint("Only directories can be bookmarked")
       return false
     }
+    if (ExplorerArchive.contains(root.currentPath)) {
+      root.flashBookmarkHint("Folders inside an archive cannot be bookmarked")
+      return false
+    }
     return Bookmarks.toggle(root.childPath(root.currentPath, entry.name))
   }
 
@@ -2363,7 +2420,7 @@ PanelBase {
 
   function openActionOverlay() {
     const entry = root.selectedEntry()
-    if (!entry || root.bookmarkOpen) {
+    if (!entry || root.bookmarkOpen || ExplorerArchive.contains(root.currentPath) || ExplorerArchive.browsable(entry)) {
       return false
     }
     root.actionOpen = true
@@ -2694,14 +2751,19 @@ PanelBase {
 
   function enterSelected() {
     const entry = root.selectedEntry()
-    if (!entry || !entry.isDir) {
+    if (!entry || !root.opensAsDir(entry)) {
       return false
     }
     if (!root.isEntryReadable(entry)) {
       root.markPreviewDenied()
       return false
     }
-    root.navigateTo(root.childPath(root.currentPath, entry.name), "")
+    const path = root.childPath(root.currentPath, entry.name)
+    root.registerArchive(path, entry)
+    if (ExplorerArchive.errorText(path).length > 0) {
+      return false
+    }
+    root.navigateTo(path, "")
     return true
   }
 
@@ -3422,6 +3484,14 @@ PanelBase {
   }
 
   Connections {
+    target: ExplorerArchive
+
+    function onExtracted(path, file, error) {
+      root.finishExtract(path, file, error)
+    }
+  }
+
+  Connections {
     target: ExplorerTable
 
     function onRowsReady(token, code, rows) {
@@ -3749,7 +3819,7 @@ PanelBase {
           basePath: root.currentPath
           headerLabel: root.sortLabel()
           bookmarkNumber: name => Bookmarks.numberFor(root.childPath(root.currentPath, name))
-          emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
+          emptyText: root.loadingCurrent ? "" : (root.currentDenied ? root.deniedText(root.currentPath) : "Empty")
           onRowClicked: index => root.clickRow(index)
           onPointerRowChanged: {
             if (pointerRow >= 0) {
