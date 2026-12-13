@@ -3411,14 +3411,6 @@ PanelBase {
     function onSqliteReady(token, path, code, tables) {
       root.finishSqlite(token, path, code, tables)
     }
-  }
-
-  Connections {
-    target: ExplorerTable
-
-    function onRowsReady(token, code, rows) {
-      root.finishTableRows(token, code, rows)
-    }
 
     function onThumbReady(token, path, code, file, page, pages) {
       root.finishThumb(token, path, code, file, page, pages)
@@ -3426,6 +3418,14 @@ PanelBase {
 
     function onConvertReady(token, path, tempPath, ok) {
       root.finishImageConvert(token, path, tempPath, ok)
+    }
+  }
+
+  Connections {
+    target: ExplorerTable
+
+    function onRowsReady(token, code, rows) {
+      root.finishTableRows(token, code, rows)
     }
   }
 
@@ -4244,7 +4244,7 @@ PanelBase {
                         leftPadding: root.tableCellPad
                         rightPadding: root.tableCellPad
                         verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: gridCell.modelData.type === "integer" || gridCell.modelData.type === "real" || (gridCell.modelData.type === "null" && root.numericColumn(root.tableOpen.columns[gridCell.index])) ? Text.AlignRight : Text.AlignLeft
+                        horizontalAlignment: gridCell.modelData.type === "integer" || gridCell.modelData.type === "real" || (gridCell.modelData.type === "null" && root.tableOpen !== null && root.numericColumn(root.tableOpen.columns[gridCell.index])) ? Text.AlignRight : Text.AlignLeft
                         text: gridCell.modelData.text
                         color: gridCell.modelData.type === "null" || gridCell.modelData.type === "blob" ? Theme.overlay : Theme.text
                         font.family: Theme.fontFamily
