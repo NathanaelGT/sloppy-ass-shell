@@ -11,9 +11,9 @@ PanelBase {
 
   panelName: "explorer"
   align: "center"
-  readonly property int cardOuterWidth: modelData ? Math.round(modelData.width * 0.6) : 1152
   readonly property int cardOuterHeight: modelData ? Math.round(modelData.height * 0.6) : 648
-  cardWidth: root.cardOuterWidth - root.shadowPad * 2
+  cardWidth: modelData ? modelData.width - Theme.barMargin * 2 : 1280
+  concave: root.screenId === "eDP-1"
   fixedCardHeight: root.cardOuterHeight - root.shadowPad * 2
   exclusiveFocus: true
   forceKeyboard: root.open

@@ -24,6 +24,9 @@ PanelWindow {
   readonly property int cornerRadius: laptop ? 0 : Theme.barRadius
   readonly property bool reserveSpace: laptop
   readonly property bool autoHide: !laptop
+  readonly property bool explorerHere: Panels.panel === "explorer" && Panels.screenName === screen.name
+  readonly property bool closingHere: Panels.isClosing(screen.name)
+  property bool explorerJoined: false
   readonly property int barWidth: screen.width - edgeMargin * 2
   readonly property int centerGap: Math.round(4 * Theme.scale)
   readonly property real clockRestX: Math.round((screen.width - clockWidget.fullWidth) / 2)
@@ -49,6 +52,18 @@ PanelWindow {
   onClusterWidthChanged: Panels.setClusterWidth(screen.name, clusterWidth)
   onClusterRightChanged: Panels.setClusterRight(screen.name, clusterRight)
   onBannerMetricsChanged: Panels.setBannerMetrics(screen.name, bannerMetrics)
+  onExplorerHereChanged: {
+    if (root.explorerHere) {
+      root.explorerJoined = true
+    } else if (!root.closingHere) {
+      root.explorerJoined = false
+    }
+  }
+  onClosingHereChanged: {
+    if (!root.closingHere && !root.explorerHere) {
+      root.explorerJoined = false
+    }
+  }
   Component.onCompleted: {
     Panels.setClusterWidth(screen.name, clusterWidth)
     Panels.setClusterRight(screen.name, clusterRight)
@@ -138,6 +153,7 @@ PanelWindow {
       surfaceColor: Theme.base
       edgeMargin: root.edgeMargin
       cornerRadius: root.cornerRadius
+      bottomRadius: root.explorerJoined ? 0 : root.cornerRadius
       barWidth: root.barWidth
       barHeight: Theme.barThickness
       visible: false

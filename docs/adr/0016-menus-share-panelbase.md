@@ -15,7 +15,10 @@ timing), and each drift is a separate bug.
 All ten menus are built on `panels/PanelBase.qml` (card + Flickable + wheel
 scroll + slide). Its knobs: `attached` (concave vs floating rounded, and
 hides the bar when a floating one opens), `vertical`/`topMargin`,
-`cardWidth`/`maxCardHeight`, `externalRequested`, `exclusiveFocus`,
+`cardWidth`/`maxCardHeight`, `concave` (an attached card without the concave
+top flares: square top corners flush with the bar; the Explorer turns it off on
+HDMI-A-1, where it is exactly the bar's width and the bar squares its bottom
+corners while the Explorer is open or closing there), `externalRequested`, `exclusiveFocus`,
 `dismissOnBackdrop`, `autoFocusKeyCatcher`, `cancelItem` (panel-wide
 edit-cancel overlay with an input hole; `VolumePanel` feeds it
 `activeNameEditor`, `testDispatch(x, y)` emulates a press for tests).

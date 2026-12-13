@@ -7,6 +7,7 @@ Shape {
   property color surfaceColor: "#000000"
   property real edgeMargin: 0
   property real cornerRadius: 0
+  property real bottomRadius: cornerRadius
   property real barWidth: width
   property real barHeight: height
 
@@ -30,21 +31,21 @@ Shape {
     }
     PathLine {
       x: root.edgeMargin + root.barWidth
-      y: root.barHeight - root.cornerRadius
+      y: root.barHeight - root.bottomRadius
     }
     PathQuad {
-      x: root.edgeMargin + root.barWidth - root.cornerRadius
+      x: root.edgeMargin + root.barWidth - root.bottomRadius
       y: root.barHeight
       controlX: root.edgeMargin + root.barWidth
       controlY: root.barHeight
     }
     PathLine {
-      x: root.edgeMargin + root.cornerRadius
+      x: root.edgeMargin + root.bottomRadius
       y: root.barHeight
     }
     PathQuad {
       x: root.edgeMargin
-      y: root.barHeight - root.cornerRadius
+      y: root.barHeight - root.bottomRadius
       controlX: root.edgeMargin
       controlY: root.barHeight
     }

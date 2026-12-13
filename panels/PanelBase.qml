@@ -16,6 +16,7 @@ PanelWindow {
   property int horizontalOffset: 0
   property string vertical: "top"
   property bool attached: true
+  property bool concave: true
   property int topMargin: Theme.barThickness
   property int cardWidth: Theme.panelWidth
   property int maxCardHeight: (modelData ? modelData.height : 10000) - Theme.barThickness - Math.round(40 * Theme.scale)
@@ -468,7 +469,7 @@ PanelWindow {
       width: root.cardWidth + root.cornerRadius * 2
       height: root.cornerRadius
       clip: true
-      visible: root.attached && root.cornerRadius > 0 && reveal > 0
+      visible: root.attached && root.concave && root.cornerRadius > 0 && reveal > 0
       opacity: reveal
       layer.enabled: true
       layer.samples: 4
@@ -543,13 +544,15 @@ PanelWindow {
         width: root.cardWidth
         height: root.cardHeight
         radius: root.cornerRadius
+        topLeftRadius: root.attached ? 0 : root.cornerRadius
+        topRightRadius: root.attached ? 0 : root.cornerRadius
         color: Theme.base
         antialiasing: true
         visible: false
       }
 
       PanelShadow {
-        shadowSource: root.attached ? concaveSurface : roundedSurface
+        shadowSource: root.attached && root.concave ? concaveSurface : roundedSurface
       }
 
       MouseArea {
