@@ -244,6 +244,10 @@ lists `heads` (paths with first rows kept). Mouse: a click in the parent
 column jumps there, a click in the preview column enters it on that row, the
 back/forward buttons are `h`/`l`; `dotool` has no side buttons, so press them
 through a `python3-evdev` `UInput` (`BTN_SIDE`/`BTN_EXTRA`) after a 1 px motion.
+`explorerState` reports `pointerRow` (the current-column row under the
+pointer, -1 outside it); preloads cover it ±4. Each `dotool` run is a fresh
+device that drops its first events: start the session with `sleep 0.6`, and
+`mouseto` a different spot first when the pointer already sits on the target.
 Row icons come from the vendored theme under `assets/material-icons/`
 (regenerate with `tools/material-icons/vendor.py`); judge them with a `grim`
 crop, `explorerState` does not report them.

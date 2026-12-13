@@ -46,9 +46,10 @@ cancelled when the cursor moves; MIME and text jobs run in parallel, and MIME
 for well-known extensions is answered without spawning a process (other text
 files are recognised by `grep -I`). While the cursor moves faster than one row
 per 220 ms the reach becomes 14 rows ahead and 1 behind, re-planned every
-40 ms. Every row visible in the current column is preloaded too (re-planned
-when the wheel scrolls it), a row hovered for 80 ms goes first (a hovered
-preview-column row is preloaded on its own), and a click loads its preview
+40 ms. While the pointer is over the current column, the row under it and
+four rows each side are preloaded first, nearest first, re-planned 80 ms after
+the pointer row changes (including when the wheel scrolls a new row under a
+still pointer); a hovered preview-column row is preloaded on its own, and a click loads its preview
 at once instead of after the 120 ms move debounce. When the landing row is a
 directory over 5,000 entries its first rows are preloaded; first-row results
 are kept per path (with their sort direction and hidden flag) and purged

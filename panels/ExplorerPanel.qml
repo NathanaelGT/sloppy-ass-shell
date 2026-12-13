@@ -1336,17 +1336,22 @@ PanelBase {
     if (root.open && root.selected >= 0) {
       root.preloadLanding(images)
       const indexes = []
-      const deltas = root.preloadOrder()
-      for (let i = 0; i < deltas.length; i++) {
-        indexes.push(root.selected + deltas[i])
-      }
-      for (let i = currentColumn.firstVisible; i < currentColumn.firstVisible + currentColumn.visibleCount; i++) {
-        if (indexes.indexOf(i) < 0 && i !== root.selected) {
-          indexes.push(i)
+      const add = index => {
+        if (index >= 0 && index < root.currentEntries.length && index !== root.selected && indexes.indexOf(index) < 0) {
+          indexes.push(index)
         }
       }
-      if (root.hoverTarget && root.hoverTarget.dir === root.currentPath) {
-        indexes.unshift(root.entryIndex(root.currentEntries, root.hoverTarget.entry.name))
+      const pointer = currentColumn.pointerRow
+      if (pointer >= 0) {
+        add(pointer)
+        for (let step = 1; step <= 4; step++) {
+          add(pointer + step)
+          add(pointer - step)
+        }
+      }
+      const deltas = root.preloadOrder()
+      for (let i = 0; i < deltas.length; i++) {
+        add(root.selected + deltas[i])
       }
       for (let i = 0; i < indexes.length; i++) {
         root.preloadRow(root.currentPath, root.currentEntries[indexes[i]], images)
@@ -1378,10 +1383,6 @@ PanelBase {
   function preloadHovered() {
     const target = root.hoverTarget
     if (!root.open || !target) {
-      return
-    }
-    if (target.dir === root.currentPath) {
-      root.schedulePreloads()
       return
     }
     const images = root.preloadImages.slice()
@@ -2635,6 +2636,7 @@ PanelBase {
       previewImageSource: root.previewImageSource,
       viewportRows: currentColumn.viewportRows,
       firstVisible: currentColumn.firstVisible,
+      pointerRow: currentColumn.pointerRow,
       visibleCount: currentColumn.visibleCount,
       contentY: Math.round(currentColumn.contentY),
       contentHeight: Math.round(currentColumn.contentHeight),
@@ -3000,6 +3002,14 @@ PanelBase {
   }
 
   Timer {
+    id: pointerTimer
+
+    interval: 80
+    running: false
+    onTriggered: root.schedulePreloads()
+  }
+
+  Timer {
     id: previewTimer
 
     interval: 120
@@ -3224,8 +3234,11 @@ PanelBase {
           bookmarkNumber: name => Bookmarks.numberFor(root.childPath(root.currentPath, name))
           emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
           onRowClicked: index => root.clickRow(index)
-          onRowHovered: index => root.hoverRow(root.currentPath, root.currentEntries[index])
-          onFirstVisibleChanged: preloadSettleTimer.restart()
+          onPointerRowChanged: {
+            if (pointerRow >= 0) {
+              pointerTimer.restart()
+            }
+          }
           onRowActivated: index => {
             root.selected = index
             const entry = root.selectedEntry()
@@ -3522,6 +3535,7 @@ PanelBase {
     property string headerLabel: ""
     property bool busy: false
     property var bookmarkNumber: null
+    property int pointerRow: -1
     property alias scrollDriver: columnScroll
     signal rowClicked(int index)
     signal rowActivated(int index)
@@ -3675,6 +3689,11 @@ PanelBase {
           readonly property int bookmarkSlot: rowItem.entry ? column.bookmarkSlotFor(rowItem.entry.name) : 0
 
           y: rowItem.entryIndex * column.rowHeight
+          onEntryIndexChanged: {
+            if (rowHover.containsMouse) {
+              column.pointerRow = rowItem.entryIndex
+            }
+          }
           width: view.width
           height: column.rowHeight
 
@@ -3780,7 +3799,10 @@ PanelBase {
             onDoubleClicked: column.rowActivated(rowItem.entryIndex)
             onContainsMouseChanged: {
               if (containsMouse) {
+                column.pointerRow = rowItem.entryIndex
                 column.rowHovered(rowItem.entryIndex)
+              } else if (column.pointerRow === rowItem.entryIndex) {
+                column.pointerRow = -1
               }
             }
           }
