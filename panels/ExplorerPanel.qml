@@ -49,6 +49,15 @@ PanelBase {
   property string previewReason: ""
   property string previewText: ""
   property var previewMeta: ({})
+  readonly property string previewPlaceholder: {
+    if (root.previewKind === "text" && root.previewLineCount === 0) {
+      return "Empty file"
+    }
+    if (root.previewKind === "dir" && root.previewError.length === 0 && !root.loadingPreview && root.previewEntries.length === 0 && root.previewPath.length > 0) {
+      return "Empty"
+    }
+    return ""
+  }
   property string previewImagePath: ""
   property string previewImageState: ""
   property string previewImageSource: ""
@@ -1135,6 +1144,7 @@ PanelBase {
       root.previewError = hit.denied ? "Permission denied" : ""
       root.previewReason = hit.denied ? "permission-denied" : ""
       root.updateWatch()
+      root.loadingPreview = true
       root.deliver("preview", path, hit)
       return
     }
@@ -2901,6 +2911,15 @@ PanelBase {
             cursor: -1
             busy: root.loadingPreview && root.slowPreview
             emptyText: ""
+          }
+
+          Text {
+            anchors.centerIn: parent
+            visible: root.previewPlaceholder.length > 0
+            text: root.previewPlaceholder
+            color: Theme.overlay
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSize
           }
 
           Text {
