@@ -19,6 +19,12 @@ PanelBase {
   forceKeyboard: root.open
   typingActive: root.searchOpen
   popupOpen: root.bookmarkOpen || root.actionOpen
+  cancelItem: tableFilterInput.activeFocus ? tableFilterBox : null
+  onCancelRequested: {
+    root.applyTableFilter()
+    root.focusKeyCatcher()
+    root.disarmExitClose()
+  }
   scrollDriver: root.activeScroll
 
   readonly property string homeRoot: Quickshell.env("HOME") || ""
@@ -4200,6 +4206,7 @@ PanelBase {
 
                   cursorDelegate: Rectangle {
                     width: Math.max(1, Math.round(Theme.scale))
+                    visible: tableFilterInput.activeFocus
                     color: Theme.primary
                   }
 
