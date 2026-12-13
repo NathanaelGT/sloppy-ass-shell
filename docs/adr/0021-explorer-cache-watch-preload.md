@@ -117,8 +117,11 @@ watched, dragged, bookmarked or given the Enter actions menu (Enter does
 nothing there and on the archive itself). Selecting a file inside extracts it
 alone (`bsdtar -xq`, wildcards escaped) under
 `/tmp/quickshell/explorer-archive-<pid>-<stamp>/` and previews that copy like
-any file; members over 256 MiB and symlinks show only size and date, an
-encrypted member shows "Encrypted file". Extracted files are deleted when the
+any file; members over 256 MiB, symlinks and hardlinks show only size and
+date, an encrypted member shows "Encrypted file", and an archive inside an
+archive is previewed as a plain file (not browsable). A symlinked archive is
+judged by its target's size. A damaged archive that bsdtar still reads in
+part (a truncated zip) lists what it could read without an error. Extracted files are deleted when the
 Explorer closes, and folders left by dead shells on start.
 
 A directory over 20,000 entries is not read in full for the preview column.
