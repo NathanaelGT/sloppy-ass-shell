@@ -9,11 +9,13 @@ Singleton {
   signal mimeReady(var token, string path, int code, string text)
   signal textReady(var token, string path, int code, string text, int lines, int total)
   signal thumbReady(var token, string path, int code, string file, int page, int pages)
+  signal sqliteReady(var token, string path, int code, var tables)
   signal convertReady(var token, string path, string tempPath, bool ok)
 
   readonly property int lineChars: 400
   readonly property string thumbDir: "/tmp/quickshell/explorer-thumbs-" + Quickshell.processId + "-" + Date.now()
   readonly property string thumbScript: Quickshell.shellDir + "/services/explorer-thumb.sh"
+  readonly property string sqliteScript: Quickshell.shellDir + "/services/explorer-sqlite.sh"
   property int thumbSeq: 0
 
   property var jobQueue: []
@@ -55,7 +57,14 @@ Singleton {
       mkv: "video/x-matroska",
       webm: "video/webm",
       mov: "video/quicktime",
-      avi: "video/x-msvideo"
+      avi: "video/x-msvideo",
+      sqlite: "application/vnd.sqlite3",
+      sqlite3: "application/vnd.sqlite3",
+      ttf: "font/ttf",
+      otf: "font/otf",
+      ttc: "font/collection",
+      woff: "font/woff",
+      woff2: "font/woff2"
     })
 
   function knownMime(path) {
@@ -96,6 +105,10 @@ Singleton {
     })
   }
 
+  function requestSqlite(path, token, preload) {
+    root.enqueue("sqlite", path, token, preload === true)
+  }
+
   function discardThumb(file) {
     Quickshell.execDetached(["rm", "-f", "--", file])
   }
@@ -126,6 +139,7 @@ Singleton {
     root.startJob("mime", mimeProc)
     root.startJob("text", textProc)
     root.startJob("thumb", thumbProc)
+    root.startJob("sqlite", sqliteProc)
   }
 
   function startJob(kind, proc) {
@@ -163,6 +177,8 @@ Singleton {
       root.thumbSeq += 1
       job.file = root.thumbDir + "/" + root.thumbSeq + ".webp"
       proc.command = [root.thumbScript, job.options.source, job.path, job.file, String(job.options.width), String(job.options.height), String(job.options.page)]
+    } else if (kind === "sqlite") {
+      proc.command = [root.sqliteScript, job.path]
     } else {
       proc.command = root.textCommand(job.path, job.options.lines, job.options.count)
     }
@@ -197,6 +213,24 @@ Singleton {
         root.discardThumb(job.file)
       }
       root.thumbReady(job.token, job.path, code, code === 0 ? job.file : "", job.options.page, Math.max(1, parseInt(text) || 1))
+    }
+    root.pumpJob()
+  }
+
+  function finishSqlite(code, text) {
+    const job = sqliteProc.job
+    sqliteProc.job = null
+    if (job) {
+      const tables = code === 0 ? text.split("\x1e").filter(record => record.length > 0).map(record => {
+        const fields = record.split("\x1f")
+        return {
+          type: fields[0],
+          name: fields[1],
+          count: parseInt(fields[2]),
+          columns: fields[3] || ""
+        }
+      }) : []
+      root.sqliteReady(job.token, job.path, code, tables)
     }
     root.pumpJob()
   }
@@ -327,6 +361,23 @@ Singleton {
       waitForEnd: true
     }
     onExited: code => root.finishThumb(code, thumbOut.text)
+  }
+
+  Process {
+    id: sqliteProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: sqliteOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishSqlite(code, sqliteOut.text)
   }
 
   Process {

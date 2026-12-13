@@ -38,6 +38,10 @@ PanelBase {
   property var parentEntries: []
   property string previewPath: ""
   property var previewEntries: []
+  property var previewTables: []
+  property int tableHover: -1
+  readonly property int tableRowHeight: Math.round(40 * Theme.scale)
+  readonly property var tableStops: root.previewTables.map((table, i) => i * root.tableRowHeight)
   property var currentAll: []
   property var parentAll: []
   property var previewAll: []
@@ -76,6 +80,9 @@ PanelBase {
     if (root.previewKind === "text" && root.previewLineCount === 0) {
       return "Empty file"
     }
+    if (root.previewKind === "sqlite" && root.previewTables.length === 0) {
+      return "No tables"
+    }
     if (root.previewKind === "dir" && root.previewError.length === 0 && root.previewEntries.length === 0 && root.previewPath.length > 0) {
       return root.loadingPreview || previewTimer.running ? "Loading…" : "Empty"
     }
@@ -88,6 +95,7 @@ PanelBase {
   property int previewGeneration: 0
   readonly property int previewMaxBytes: 1048576
   readonly property int pdfMaxBytes: 209715200
+  readonly property string sqliteMime: "application/vnd.sqlite3"
   property string pendingSelectName: ""
   property bool showHidden: true
   property var cursorMemory: ({})
@@ -798,6 +806,7 @@ PanelBase {
     previewColumn.scrollDriver.snap()
     textPreviewScroll.snap()
     pageScroll.snap()
+    tableScroll.snap()
   }
 
   function scrollStateFor(column) {
@@ -831,6 +840,9 @@ PanelBase {
     }
     if (root.activeScroll === pageScroll) {
       return "pages"
+    }
+    if (root.activeScroll === tableScroll) {
+      return "tables"
     }
     return ""
   }
@@ -1140,6 +1152,7 @@ PanelBase {
     root.pdfPagePending = 0
     root.previewEntry = null
     root.previewEntries = []
+    root.previewTables = []
     root.previewAll = []
     root.previewPath = ""
     root.loadingPreview = false
@@ -1209,6 +1222,8 @@ PanelBase {
       root.showNativeImage(path)
     } else if (record.kind === "thumb") {
       root.showThumb(record)
+    } else if (record.kind === "sqlite") {
+      root.showTables(record.tables)
     } else {
       root.previewKind = "meta"
       root.previewError = record.error
@@ -1520,6 +1535,8 @@ PanelBase {
       })
     } else if (root.thumbSource(mime, entry).length > 0) {
       root.requestThumb(root.thumbSource(mime, entry), token.path, token, true)
+    } else if (mime === root.sqliteMime) {
+      ExplorerPreview.requestSqlite(token.path, token, true)
     } else if (!small || (code === 0 && !root.isTextMime(mime))) {
       previewCache.put(token.path, entry, {
         kind: "meta",
@@ -1582,6 +1599,8 @@ PanelBase {
     }
     if (root.thumbSource(root.previewMime, entry).length > 0) {
       root.requestThumb(root.thumbSource(root.previewMime, entry), path, token, false)
+    } else if (root.previewMime === root.sqliteMime) {
+      ExplorerPreview.requestSqlite(path, token, false)
     } else if (previewCache.contentSize(entry) > root.previewMaxBytes) {
       root.applyMeta(job, "")
     } else if (root.isImageName(entry.name) && root.previewMime.indexOf("image/") === 0) {
@@ -1633,6 +1652,45 @@ PanelBase {
         entry: entry
       }, "Preview failed")
     }
+  }
+
+  function showTables(tables) {
+    root.previewKind = "sqlite"
+    root.previewTables = tables
+    root.tableHover = -1
+    tableScroll.snap()
+    tableView.contentY = 0
+  }
+
+  function finishSqlite(token, path, code, tables) {
+    if (token && token.preload) {
+      if (code === 0) {
+        previewCache.put(token.path, token.entry, {
+          kind: "sqlite",
+          mime: token.mime,
+          tables: tables
+        })
+      }
+      return
+    }
+    const entry = root.previewEntry
+    if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
+      return
+    }
+    if (code !== 0) {
+      root.applyMeta({
+        path: path,
+        gen: token,
+        entry: entry
+      }, "Cannot read database")
+      return
+    }
+    previewCache.put(path, entry, {
+      kind: "sqlite",
+      mime: root.previewMime,
+      tables: tables
+    })
+    root.showTables(tables)
   }
 
   function applyMeta(job, error) {
@@ -1868,6 +1926,10 @@ PanelBase {
     if (root.previewKind === "dir" && entry.isDir && root.previewReason === "" && !root.loadingPreview && root.previewEntries.length > 0 && !(root.probeCache[path] > root.largeDirItems)) {
       const row = previewColumn.pointerRow >= 0 && previewColumn.pointerRow < root.previewEntries.length ? previewColumn.pointerRow : Math.floor(previewColumn.contentY / root.rowHeight)
       return (row + 1) + "/" + root.formatCount(root.previewEntries.length)
+    }
+    if (root.previewKind === "sqlite" && root.previewTables.length > 0) {
+      const row = root.tableHover >= 0 && root.tableHover < root.previewTables.length ? root.tableHover : Math.floor(tableView.contentY / root.tableRowHeight)
+      return (row + 1) + "/" + root.formatCount(root.previewTables.length)
     }
     if (root.previewKind === "image" && root.previewImageSource === "thumb" && root.previewMime === "application/pdf" && pageView.height > 0) {
       return (Math.floor(pageView.contentY / pageView.height + 0.5) + 1) + "/" + root.previewPages
@@ -2777,8 +2839,15 @@ PanelBase {
           contentY: Math.round(pageView.contentY),
           maxScroll: Math.round(pageScroll.maxScroll),
           animating: pageScroll.animating
+        },
+        tables: {
+          contentY: Math.round(tableView.contentY),
+          maxScroll: Math.round(tableScroll.maxScroll),
+          animating: tableScroll.animating
         }
       },
+      previewTables: root.previewTables,
+      tableHover: root.tableHover,
       previewPages: root.previewPages,
       previewTotalLines: root.previewTotalLines,
       selectedInfo: root.selectedInfoText(),
@@ -3077,6 +3146,10 @@ PanelBase {
 
     function onTextReady(token, path, code, text, lines, total) {
       root.finishText(token, path, code, text, lines, total)
+    }
+
+    function onSqliteReady(token, path, code, tables) {
+      root.finishSqlite(token, path, code, tables)
     }
 
     function onThumbReady(token, path, code, file, page, pages) {
@@ -3557,6 +3630,113 @@ PanelBase {
             acceptedButtons: Qt.NoButton
             visible: textPreview.visible
             onWheel: event => root.wheelScroll(textPreviewScroll, event)
+          }
+
+          Flickable {
+            id: tableView
+
+            anchors.fill: parent
+            visible: root.previewKind === "sqlite"
+            contentWidth: width
+            contentHeight: root.previewTables.length * root.tableRowHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            interactive: false
+
+            Repeater {
+              model: root.previewTables
+
+              delegate: Item {
+                id: tableRow
+
+                required property var modelData
+                required property int index
+
+                y: tableRow.index * root.tableRowHeight
+                width: tableView.width
+                height: root.tableRowHeight
+
+                Rectangle {
+                  anchors.fill: parent
+                  anchors.leftMargin: Math.round(2 * Theme.scale)
+                  anchors.rightMargin: Math.round(2 * Theme.scale)
+                  radius: Theme.rowRadius
+                  color: tableHoverArea.containsMouse ? Theme.surface : "transparent"
+                }
+
+                Text {
+                  id: tableName
+
+                  anchors.left: parent.left
+                  anchors.right: tableCount.left
+                  anchors.leftMargin: previewPane.padding
+                  anchors.rightMargin: Math.round(8 * Theme.scale)
+                  anchors.top: parent.top
+                  anchors.topMargin: Math.round(4 * Theme.scale)
+                  text: tableRow.modelData.name
+                  color: Theme.text
+                  font.family: Theme.fontFamily
+                  font.pixelSize: Theme.fontSize
+                  elide: Text.ElideRight
+                }
+
+                Text {
+                  id: tableCount
+
+                  anchors.right: parent.right
+                  anchors.rightMargin: previewPane.padding
+                  anchors.baseline: tableName.baseline
+                  text: tableRow.modelData.count < 0 ? "…" : root.formatCount(tableRow.modelData.count) + (tableRow.modelData.count === 1 ? " row" : " rows")
+                  color: Theme.overlay
+                  font.family: Theme.fontFamily
+                  font.pixelSize: Theme.fontSizeSmall
+                }
+
+                Text {
+                  anchors.left: tableName.left
+                  anchors.right: parent.right
+                  anchors.rightMargin: previewPane.padding
+                  anchors.top: tableName.bottom
+                  text: (tableRow.modelData.type === "view" ? "view · " : "") + tableRow.modelData.columns
+                  color: Theme.overlay
+                  font.family: Theme.fontFamily
+                  font.pixelSize: Theme.fontSizeSmall
+                  elide: Text.ElideRight
+                }
+
+                MouseArea {
+                  id: tableHoverArea
+
+                  anchors.fill: parent
+                  acceptedButtons: Qt.NoButton
+                  hoverEnabled: true
+                  onContainsMouseChanged: {
+                    if (containsMouse) {
+                      root.tableHover = tableRow.index
+                    } else if (root.tableHover === tableRow.index) {
+                      root.tableHover = -1
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          SmoothScroll {
+            id: tableScroll
+
+            target: tableView
+            snapStops: root.tableStops
+            snapRows: 2
+            anchors.fill: tableView
+          }
+
+          MouseArea {
+            anchors.fill: tableView
+            acceptedButtons: Qt.NoButton
+            visible: tableView.visible
+            onWheel: event => root.wheelScroll(tableScroll, event)
           }
 
           Flickable {
