@@ -42,6 +42,25 @@ PanelBase {
   property int tableHover: -1
   readonly property int tableRowHeight: Math.round(40 * Theme.scale)
   readonly property var tableStops: root.previewTables.map((table, i) => i * root.tableRowHeight)
+  property var tableOpen: null
+  property int tableIndex: -1
+  property int tablePage: 0
+  property var tableRows: []
+  property bool tableHasMore: false
+  property int tableTotal: -1
+  property int tableSort: -1
+  property bool tableDesc: false
+  property string tableFilter: ""
+  property var tableAfters: []
+  property bool tableLoading: false
+  property string tableError: ""
+  property int tableSeq: 0
+  property var tableWidths: []
+  readonly property int tableCursorThreshold: 100000
+  readonly property bool tableCursor: root.tableOpen !== null && root.tableOpen.type !== "view" && (root.tableOpen.count < 0 || root.tableOpen.count >= root.tableCursorThreshold)
+  readonly property int tableCellHeight: Math.round(26 * Theme.scale)
+  readonly property int tableCellPad: Math.round(8 * Theme.scale)
+  readonly property var tableCellStops: root.tableRows.map((row, i) => i * root.tableCellHeight)
   property var currentAll: []
   property var parentAll: []
   property var previewAll: []
@@ -807,6 +826,7 @@ PanelBase {
     textPreviewScroll.snap()
     pageScroll.snap()
     tableScroll.snap()
+    tableGridScroll.snap()
   }
 
   function scrollStateFor(column) {
@@ -1153,6 +1173,7 @@ PanelBase {
     root.previewEntry = null
     root.previewEntries = []
     root.previewTables = []
+    root.closeTable()
     root.previewAll = []
     root.previewPath = ""
     root.loadingPreview = false
@@ -1662,6 +1683,172 @@ PanelBase {
     return (table.type === "view" ? "view · " : "") + names.join(", ")
   }
 
+  function openTable(index) {
+    root.tableOpen = root.previewTables[index]
+    root.tableIndex = index
+    root.tableSort = -1
+    root.tableDesc = false
+    root.tableFilter = ""
+    tableFilterInput.text = ""
+    tableFilterTimer.stop()
+    root.tableWidths = []
+    root.tableRows = []
+    root.tableHasMore = false
+    root.tableTotal = root.tableOpen.count
+    root.tableError = ""
+    root.goTablePage(0)
+  }
+
+  function closeTable() {
+    if (root.tableOpen === null) {
+      return false
+    }
+    if (tableFilterInput.activeFocus) {
+      root.focusKeyCatcher()
+      root.disarmExitClose()
+    }
+    root.tableSeq += 1
+    ExplorerTable.cancel()
+    tableFilterTimer.stop()
+    root.tableOpen = null
+    root.tableRows = []
+    root.tableLoading = false
+    root.tableError = ""
+    return true
+  }
+
+  function goTablePage(page) {
+    if (page === 0) {
+      root.tableAfters = [null]
+    }
+    root.tablePage = page
+    root.tableSeq += 1
+    root.tableLoading = true
+    root.tableError = ""
+    const table = root.tableOpen
+    ExplorerTable.request({
+      owner: root,
+      seq: root.tableSeq,
+      withCount: !root.tableCursor && (root.tableFilter.length > 0 || table.count < 0)
+    }, root.previewTarget, {
+      table: table,
+      sort: root.tableSort,
+      desc: root.tableDesc,
+      filter: root.tableFilter,
+      cursor: root.tableCursor,
+      after: root.tableCursor ? root.tableAfters[page] : null,
+      offset: page * ExplorerTable.pageSize,
+      withCount: !root.tableCursor && (root.tableFilter.length > 0 || table.count < 0)
+    })
+  }
+
+  function sortTable(column) {
+    if (root.tableSort !== column) {
+      root.tableSort = column
+      root.tableDesc = false
+    } else if (!root.tableDesc) {
+      root.tableDesc = true
+    } else {
+      root.tableSort = -1
+      root.tableDesc = false
+    }
+    root.goTablePage(0)
+  }
+
+  function applyTableFilter() {
+    tableFilterTimer.stop()
+    if (root.tableOpen === null || tableFilterInput.text === root.tableFilter) {
+      return
+    }
+    root.tableFilter = tableFilterInput.text
+    root.goTablePage(0)
+  }
+
+  function numericColumn(column) {
+    return /INT|REAL|FLOA|DOUB|NUM|DEC/i.test(column.type || "")
+  }
+
+  function tableCellText(value, type) {
+    if (type === "null") {
+      return "NULL"
+    }
+    if (type === "blob") {
+      return "BLOB " + root.formatSize(value)
+    }
+    return String(value).replace(/\n/g, "↵").replace(/[\x00-\x1f\x7f]/g, " ")
+  }
+
+  function finishTableRows(token, code, rows) {
+    if (token.owner !== root || token.seq !== root.tableSeq || root.tableOpen === null) {
+      return
+    }
+    root.tableLoading = false
+    if (code !== 0) {
+      root.tableError = code === 124 ? "Timed out" : "Cannot read table"
+      root.tableRows = []
+      root.tableHasMore = false
+      return
+    }
+    const size = ExplorerTable.pageSize
+    const page = rows.slice(0, size)
+    const columns = root.tableOpen.columns
+    root.tableHasMore = rows.length > size
+    if (token.withCount) {
+      root.tableTotal = page.length > 0 ? page[0].n : root.tablePage * size
+    } else {
+      root.tableTotal = root.tableOpen.count
+    }
+    if (root.tableCursor && page.length > 0) {
+      const last = page[page.length - 1]
+      const afters = root.tableAfters.slice(0, root.tablePage + 1)
+      afters.push({
+        sort: last.s,
+        keys: Object.keys(last).filter(key => /^k\d+$/.test(key)).sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1))).map(key => last[key])
+      })
+      root.tableAfters = afters
+    }
+    const maxWidth = 240 * Theme.scale
+    const widths = columns.map((column, i) => Math.max((root.tableWidths[i] || 0) - root.tableCellPad * 2, tableMetrics.advanceWidth(column.name + " ↓")))
+    root.tableRows = page.map(row => columns.map((column, i) => {
+      const text = root.tableCellText(row["v" + i], row["t" + i])
+      if (widths[i] < maxWidth) {
+        widths[i] = Math.max(widths[i], tableMetrics.advanceWidth(text.slice(0, 80)))
+      }
+      return {
+        text: text,
+        type: row["t" + i]
+      }
+    }))
+    root.tableWidths = widths.map(width => Math.ceil(Math.min(maxWidth, Math.max(48 * Theme.scale, width)) + root.tableCellPad * 2))
+    tableGridScroll.snap()
+    tableGrid.contentY = 0
+  }
+
+  function tablePageButtons() {
+    const size = ExplorerTable.pageSize
+    const pages = Math.max(1, Math.ceil(root.tableTotal / size))
+    const current = root.tablePage
+    const wanted = [0, pages - 1, current - 1, current, current + 1].filter(page => page >= 0 && page < pages)
+    const unique = wanted.filter((page, i) => wanted.indexOf(page) === i).sort((a, b) => a - b)
+    const out = []
+    unique.forEach((page, i) => {
+      if (i > 0 && page - unique[i - 1] > 1) {
+        out.push(-1)
+      }
+      out.push(page)
+    })
+    return out
+  }
+
+  function tableRangeText() {
+    if (root.tableRows.length === 0) {
+      return ""
+    }
+    const first = root.tablePage * ExplorerTable.pageSize + 1
+    const range = root.formatCount(first) + "–" + root.formatCount(first + root.tableRows.length - 1)
+    return root.tableCursor || root.tableTotal < 0 ? range : range + " of " + root.formatCount(root.tableTotal)
+  }
+
   function showTables(tables) {
     root.previewKind = "sqlite"
     root.previewTables = tables
@@ -1943,7 +2130,8 @@ PanelBase {
       return (row + 1) + "/" + root.formatCount(root.previewEntries.length)
     }
     if (root.previewKind === "sqlite" && root.previewTables.length > 0) {
-      const row = root.tableHover >= 0 && root.tableHover < root.previewTables.length ? root.tableHover : Math.floor(tableView.contentY / root.tableRowHeight)
+      const hovered = root.tableHover >= 0 && root.tableHover < root.previewTables.length ? root.tableHover : Math.floor(tableView.contentY / root.tableRowHeight)
+      const row = root.tableOpen !== null ? root.tableIndex : hovered
       return (row + 1) + "/" + root.formatCount(root.previewTables.length)
     }
     if (root.previewKind === "image" && root.previewImageSource === "thumb" && root.previewMime === "application/pdf" && pageView.height > 0) {
@@ -2518,6 +2706,9 @@ PanelBase {
   }
 
   function goParent() {
+    if (root.closeTable()) {
+      return true
+    }
     if (root.currentPath === "/" || root.currentPath.length === 0) {
       return false
     }
@@ -2859,10 +3050,31 @@ PanelBase {
           contentY: Math.round(tableView.contentY),
           maxScroll: Math.round(tableScroll.maxScroll),
           animating: tableScroll.animating
+        },
+        grid: {
+          contentY: Math.round(tableGrid.contentY),
+          maxScroll: Math.round(tableGridScroll.maxScroll),
+          animating: tableGridScroll.animating
         }
       },
       previewTables: root.previewTables,
       tableHover: root.tableHover,
+      table: root.tableOpen === null ? null : {
+        name: root.tableOpen.name,
+        page: root.tablePage,
+        cursor: root.tableCursor,
+        sort: root.tableSort,
+        desc: root.tableDesc,
+        filter: root.tableFilter,
+        total: root.tableTotal,
+        hasMore: root.tableHasMore,
+        loading: root.tableLoading,
+        error: root.tableError,
+        range: root.tableRangeText(),
+        rows: root.tableRows.map(row => row.map(cell => cell.text)),
+        widths: root.tableWidths,
+        contentX: Math.round(tableGrid.contentX)
+      },
       previewPages: root.previewPages,
       previewTotalLines: root.previewTotalLines,
       selectedInfo: root.selectedInfoText(),
@@ -2906,6 +3118,39 @@ PanelBase {
     }
     root.selected = index
     currentColumn.reveal(index)
+    return true
+  }
+
+  function testTableOpen(name) {
+    const index = root.previewTables.findIndex(table => table.name === name)
+    if (index < 0) {
+      return false
+    }
+    root.openTable(index)
+    return true
+  }
+
+  function testTableSort(column) {
+    if (root.tableOpen === null || column < 0 || column >= root.tableOpen.columns.length) {
+      return false
+    }
+    root.sortTable(column)
+    return true
+  }
+
+  function testTablePage(page) {
+    if (root.tableOpen === null || page < 0) {
+      return false
+    }
+    root.goTablePage(page)
+    return true
+  }
+
+  function testTableFilter(text) {
+    if (root.tableOpen === null) {
+      return false
+    }
+    tableFilterInput.text = text
     return true
   }
 
@@ -3166,6 +3411,14 @@ PanelBase {
     function onSqliteReady(token, path, code, tables) {
       root.finishSqlite(token, path, code, tables)
     }
+  }
+
+  Connections {
+    target: ExplorerTable
+
+    function onRowsReady(token, code, rows) {
+      root.finishTableRows(token, code, rows)
+    }
 
     function onThumbReady(token, path, code, file, page, pages) {
       root.finishThumb(token, path, code, file, page, pages)
@@ -3234,6 +3487,21 @@ PanelBase {
     interval: 80
     running: false
     onTriggered: root.schedulePreloads()
+  }
+
+  FontMetrics {
+    id: tableMetrics
+
+    font.family: Theme.fontFamily
+    font.pixelSize: Theme.fontSizeSmall
+  }
+
+  Timer {
+    id: tableFilterTimer
+
+    interval: 300
+    running: false
+    onTriggered: root.applyTableFilter()
   }
 
   Timer {
@@ -3651,7 +3919,7 @@ PanelBase {
             id: tableView
 
             anchors.fill: parent
-            visible: root.previewKind === "sqlite"
+            visible: root.previewKind === "sqlite" && root.tableOpen === null
             contentWidth: width
             contentHeight: root.previewTables.length * root.tableRowHeight
             clip: true
@@ -3727,8 +3995,9 @@ PanelBase {
                   id: tableHoverArea
 
                   anchors.fill: parent
-                  acceptedButtons: Qt.NoButton
                   hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.openTable(tableRow.index)
                   onContainsMouseChanged: {
                     if (containsMouse) {
                       root.tableHover = tableRow.index
@@ -3755,6 +4024,379 @@ PanelBase {
             acceptedButtons: Qt.NoButton
             visible: tableView.visible
             onWheel: event => root.wheelScroll(tableScroll, event)
+          }
+
+          Item {
+            id: tableBrowser
+
+            anchors.fill: parent
+            visible: root.previewKind === "sqlite" && root.tableOpen !== null
+
+            Item {
+              id: tableHeader
+
+              anchors.top: parent.top
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: previewPane.padding
+              anchors.rightMargin: previewPane.padding
+              height: Math.round(36 * Theme.scale)
+
+              IconButton {
+                id: tableBack
+
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                name: "chevron-left"
+                size: Math.round(26 * Theme.scale)
+                onClicked: root.closeTable()
+              }
+
+              Text {
+                anchors.left: tableBack.right
+                anchors.leftMargin: Math.round(6 * Theme.scale)
+                anchors.right: tableFilterBox.left
+                anchors.rightMargin: Math.round(8 * Theme.scale)
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tableOpen ? root.tableOpen.name : ""
+                color: Theme.text
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSize
+                elide: Text.ElideRight
+              }
+
+              Rectangle {
+                id: tableFilterBox
+
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(180 * Theme.scale)
+                height: Math.round(26 * Theme.scale)
+                radius: height / 2
+                color: Theme.surface
+                border.width: tableFilterInput.activeFocus ? Math.round(1 * Theme.scale) : 0
+                border.color: Theme.primary
+
+                TextInput {
+                  id: tableFilterInput
+
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.leftMargin: Math.round(10 * Theme.scale)
+                  anchors.rightMargin: Math.round(10 * Theme.scale)
+                  anchors.verticalCenter: parent.verticalCenter
+                  color: Theme.text
+                  selectionColor: Theme.primary
+                  selectedTextColor: Theme.onAccent
+                  font.family: Theme.fontFamily
+                  font.pixelSize: Theme.fontSizeSmall
+                  clip: true
+                  verticalAlignment: TextInput.AlignVCenter
+                  onTextChanged: tableFilterTimer.restart()
+                  onAccepted: root.applyTableFilter()
+                  Keys.onEscapePressed: event => {
+                    if (text.length > 0) {
+                      text = ""
+                      root.applyTableFilter()
+                    } else {
+                      Panels.close()
+                    }
+                    event.accepted = true
+                  }
+
+                  cursorDelegate: Rectangle {
+                    width: Math.max(1, Math.round(Theme.scale))
+                    color: Theme.primary
+                  }
+
+                  Text {
+                    anchors.fill: parent
+                    visible: tableFilterInput.text.length === 0
+                    text: "Filter"
+                    color: Theme.overlay
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSmall
+                    verticalAlignment: TextInput.AlignVCenter
+                  }
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.IBeamCursor
+                  onClicked: tableFilterInput.forceActiveFocus()
+                }
+              }
+            }
+
+            Item {
+              id: tableColumns
+
+              anchors.top: tableHeader.bottom
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: previewPane.padding
+              anchors.rightMargin: previewPane.padding
+              height: root.tableCellHeight
+              clip: true
+
+              Row {
+                x: -tableGrid.contentX
+
+                Repeater {
+                  model: root.tableOpen ? root.tableOpen.columns : []
+
+                  delegate: Rectangle {
+                    id: columnHead
+
+                    required property var modelData
+                    required property int index
+
+                    width: root.tableWidths[columnHead.index] || Math.round(80 * Theme.scale)
+                    height: root.tableCellHeight
+                    radius: Theme.rowRadius
+                    color: columnHeadArea.containsMouse ? Theme.surface : "transparent"
+
+                    Text {
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.leftMargin: root.tableCellPad
+                      anchors.rightMargin: root.tableCellPad
+                      anchors.verticalCenter: parent.verticalCenter
+                      horizontalAlignment: root.numericColumn(columnHead.modelData) ? Text.AlignRight : Text.AlignLeft
+                      text: columnHead.modelData.name + (root.tableSort === columnHead.index ? (root.tableDesc ? " ↑" : " ↓") : "")
+                      color: columnHead.modelData.pk > 0 ? Theme.primary : Theme.subtext
+                      font.family: Theme.fontFamily
+                      font.pixelSize: Theme.fontSizeSmall
+                      font.weight: Font.Medium
+                      elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                      id: columnHeadArea
+
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: root.sortTable(columnHead.index)
+                    }
+                  }
+                }
+              }
+            }
+
+            Rectangle {
+              anchors.top: tableColumns.bottom
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: previewPane.padding
+              anchors.rightMargin: previewPane.padding
+              height: 1
+              color: Theme.surfaceHigher
+            }
+
+            Flickable {
+              id: tableGrid
+
+              anchors.top: tableColumns.bottom
+              anchors.topMargin: 1
+              anchors.bottom: tableFooter.top
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: previewPane.padding
+              anchors.rightMargin: previewPane.padding
+              contentWidth: root.tableWidths.reduce((sum, width) => sum + width, 0)
+              contentHeight: root.tableRows.length * root.tableCellHeight
+              clip: true
+              boundsBehavior: Flickable.StopAtBounds
+              interactive: false
+
+              Repeater {
+                model: root.tableRows
+
+                delegate: Rectangle {
+                  id: gridRow
+
+                  required property var modelData
+                  required property int index
+
+                  y: gridRow.index * root.tableCellHeight
+                  width: Math.max(tableGrid.width, tableGrid.contentWidth)
+                  height: root.tableCellHeight
+                  radius: Theme.rowRadius
+                  color: gridRowArea.containsMouse ? Theme.surface : "transparent"
+
+                  Row {
+                    Repeater {
+                      model: gridRow.modelData
+
+                      delegate: Text {
+                        id: gridCell
+
+                        required property var modelData
+                        required property int index
+
+                        width: root.tableWidths[gridCell.index] || 0
+                        height: root.tableCellHeight
+                        leftPadding: root.tableCellPad
+                        rightPadding: root.tableCellPad
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: gridCell.modelData.type === "integer" || gridCell.modelData.type === "real" || (gridCell.modelData.type === "null" && root.numericColumn(root.tableOpen.columns[gridCell.index])) ? Text.AlignRight : Text.AlignLeft
+                        text: gridCell.modelData.text
+                        color: gridCell.modelData.type === "null" || gridCell.modelData.type === "blob" ? Theme.overlay : Theme.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.italic: gridCell.modelData.type === "null"
+                        elide: Text.ElideRight
+                      }
+                    }
+                  }
+
+                  MouseArea {
+                    id: gridRowArea
+
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    hoverEnabled: true
+                  }
+                }
+              }
+            }
+
+            SmoothScroll {
+              id: tableGridScroll
+
+              target: tableGrid
+              snapStops: root.tableCellStops
+              snapRows: 3
+              anchors.fill: tableGrid
+            }
+
+            MouseArea {
+              anchors.fill: tableGrid
+              acceptedButtons: Qt.NoButton
+              onWheel: event => {
+                const sideways = event.angleDelta.x !== 0 ? -event.angleDelta.x : ((event.modifiers & Qt.ShiftModifier) !== 0 ? -event.angleDelta.y : 0)
+                if (sideways !== 0) {
+                  tableGrid.contentX = Math.max(0, Math.min(tableGrid.contentWidth - tableGrid.width, tableGrid.contentX + sideways / 120 * root.tableCellHeight * 3))
+                  event.accepted = true
+                } else {
+                  root.wheelScroll(tableGridScroll, event)
+                }
+              }
+            }
+
+            Text {
+              anchors.centerIn: tableGrid
+              visible: !root.tableLoading && root.tableRows.length === 0
+              text: root.tableError.length > 0 ? root.tableError : (root.tableFilter.length > 0 ? "No matches" : "No rows")
+              color: root.tableError.length > 0 ? Theme.red : Theme.overlay
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSize
+            }
+
+            Item {
+              id: tableFooter
+
+              anchors.bottom: parent.bottom
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: previewPane.padding
+              anchors.rightMargin: previewPane.padding
+              height: Math.round(36 * Theme.scale)
+
+              Text {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tableRangeText()
+                color: Theme.overlay
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSmall
+              }
+
+              Spinner {
+                anchors.right: tablePager.left
+                anchors.rightMargin: Math.round(8 * Theme.scale)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(14 * Theme.scale)
+                height: width
+                visible: root.tableLoading
+              }
+
+              Row {
+                id: tablePager
+
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Math.round(2 * Theme.scale)
+
+                IconButton {
+                  name: "chevron-left"
+                  size: Math.round(26 * Theme.scale)
+                  opacity: root.tablePage > 0 ? 1 : 0.35
+                  onClicked: {
+                    if (root.tablePage > 0) {
+                      root.goTablePage(root.tablePage - 1)
+                    }
+                  }
+                }
+
+                Repeater {
+                  model: root.tableCursor ? [] : root.tablePageButtons()
+
+                  delegate: Rectangle {
+                    id: pageButton
+
+                    required property int modelData
+
+                    width: Math.max(height, pageLabel.implicitWidth + Math.round(12 * Theme.scale))
+                    height: Math.round(26 * Theme.scale)
+                    radius: height / 2
+                    color: pageButton.modelData === root.tablePage ? Theme.primary : (pageButtonArea.containsMouse && pageButton.modelData >= 0 ? Theme.surfaceHigh : "transparent")
+
+                    Text {
+                      id: pageLabel
+
+                      anchors.centerIn: parent
+                      text: pageButton.modelData < 0 ? "…" : root.formatCount(pageButton.modelData + 1)
+                      color: pageButton.modelData === root.tablePage ? Theme.onAccent : Theme.text
+                      font.family: Theme.fontFamily
+                      font.pixelSize: Theme.fontSizeSmall
+                    }
+
+                    MouseArea {
+                      id: pageButtonArea
+
+                      anchors.fill: parent
+                      enabled: pageButton.modelData >= 0
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: root.goTablePage(pageButton.modelData)
+                    }
+                  }
+                }
+
+                Text {
+                  visible: root.tableCursor
+                  height: Math.round(26 * Theme.scale)
+                  verticalAlignment: Text.AlignVCenter
+                  text: "Page " + root.formatCount(root.tablePage + 1)
+                  color: Theme.text
+                  font.family: Theme.fontFamily
+                  font.pixelSize: Theme.fontSizeSmall
+                }
+
+                IconButton {
+                  name: "chevron-right"
+                  size: Math.round(26 * Theme.scale)
+                  opacity: root.tableHasMore ? 1 : 0.35
+                  onClicked: {
+                    if (root.tableHasMore) {
+                      root.goTablePage(root.tablePage + 1)
+                    }
+                  }
+                }
+              }
+            }
           }
 
           Flickable {

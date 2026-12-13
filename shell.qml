@@ -1090,6 +1090,22 @@ ShellRoot {
       return root.explorerCall(panel => panel.testSelect(name)) === true
     }
 
+    function explorerTableOpen(name: string): bool {
+      return root.explorerCall(panel => panel.testTableOpen(name)) === true
+    }
+
+    function explorerTableSort(column: int): bool {
+      return root.explorerCall(panel => panel.testTableSort(column)) === true
+    }
+
+    function explorerTablePage(page: int): bool {
+      return root.explorerCall(panel => panel.testTablePage(page)) === true
+    }
+
+    function explorerTableFilter(text: string): bool {
+      return root.explorerCall(panel => panel.testTableFilter(text)) === true
+    }
+
     function explorerEnter(): bool {
       return root.explorerCall(panel => panel.testEnter()) === true
     }
