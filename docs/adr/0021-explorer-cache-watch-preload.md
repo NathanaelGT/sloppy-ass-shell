@@ -60,7 +60,11 @@ a PDF's first page through `pdftoppm`, a video's embedded cover when it has
 one, otherwise ffmpeg's `thumbnail` pick from 24 frames at 10 % of its length.
 The files live in `/tmp/quickshell/explorer-thumbs-<pid>-<stamp>/` (tmpfs), are
 deleted when their cache record is evicted, and folders left by dead shells are
-removed on start; they are preloaded like any other file. Text previews read only the lines the pane
+removed on start; they are preloaded like any other file. A PDF's page count
+comes back with page 1, and the pane scrolls through every page, one page per
+pane height (a wheel notch moves one page and always rests on a page edge).
+Later pages are rendered one at a time as the visible page and the one after
+it come into view; their files join the PDF's cache record and go with it. Text previews read only the lines the pane
 shows plus four (`head` piped through `bat`, each line cut at 400 characters,
 no wrapping), and the pane's height is a whole number of lines with no
 vertical padding. A plain line-number gutter sits beside the highlighted text

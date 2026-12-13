@@ -6,18 +6,22 @@ src="$2"
 out="$3"
 width="$4"
 height="$5"
+page="${6:-1}"
 
 mkdir -p "${out%/*}" || exit 1
 
 if [ "$kind" = pdf ]; then
-  scale=$(pdfinfo -f 1 -l 1 "$src" 2>/dev/null | awk -v w="$width" -v h="$height" '
-    /^Page +1 size:/ { pw = $4; ph = $6 }
-    /^Page +1 rot:/ { if ($4 % 180) { t = pw; pw = ph; ph = t } }
+  info=$(pdfinfo -f "$page" -l "$page" "$src" 2>/dev/null)
+  pages=$(printf '%s\n' "$info" | awk '/^Pages:/ { print $2 }')
+  scale=$(printf '%s\n' "$info" | awk -v w="$width" -v h="$height" -v p="$page" '
+    $1 == "Page" && $2 == p && $3 == "size:" { pw = $4; ph = $6 }
+    $1 == "Page" && $2 == p && $3 == "rot:" { if ($4 % 180) { t = pw; pw = ph; ph = t } }
     END {
       if (pw <= 0 || ph <= 0) { print "-scale-to", (w > h ? w : h); exit }
       if (pw * h > ph * w) { print "-scale-to-x", w, "-scale-to-y", -1 } else { print "-scale-to-x", -1, "-scale-to-y", h }
     }')
-  pdftoppm -f 1 -l 1 -singlefile $scale "$src" | magick ppm:- -quality 80 "webp:$out"
+  pdftoppm -f "$page" -l "$page" -singlefile $scale "$src" | magick ppm:- -quality 80 "webp:$out" || exit
+  echo "${pages:-1}"
   exit
 fi
 

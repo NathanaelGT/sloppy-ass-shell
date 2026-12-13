@@ -181,6 +181,16 @@ PanelBase {
   property var watchedPaths: []
   property string previewStamp: ""
   property string previewImageStamp: ""
+  property int previewPages: 1
+  property var previewPageFiles: []
+  property int pdfPagePending: 0
+  readonly property var pageStops: {
+    const out = []
+    for (let i = 0; i < root.previewPages; i++) {
+      out.push(i * pageView.height)
+    }
+    return out
+  }
   property int selectionDirection: 1
   property int lastSelected: -1
   property var preloadImages: []
@@ -785,6 +795,7 @@ PanelBase {
     currentColumn.scrollDriver.snap()
     previewColumn.scrollDriver.snap()
     textPreviewScroll.snap()
+    pageScroll.snap()
   }
 
   function scrollStateFor(column) {
@@ -815,6 +826,9 @@ PanelBase {
     }
     if (root.activeScroll === textPreviewScroll) {
       return "text"
+    }
+    if (root.activeScroll === pageScroll) {
+      return "pages"
     }
     return ""
   }
@@ -1118,6 +1132,9 @@ PanelBase {
     root.previewImageState = ""
     root.previewImageSource = ""
     root.previewImageStamp = ""
+    root.previewPages = 1
+    root.previewPageFiles = []
+    root.pdfPagePending = 0
     root.previewEntry = null
     root.previewEntries = []
     root.previewAll = []
@@ -1187,7 +1204,7 @@ PanelBase {
     } else if (record.kind === "image") {
       root.showNativeImage(path)
     } else if (record.kind === "thumb") {
-      root.showThumb(record.file)
+      root.showThumb(record)
     } else {
       root.previewKind = "meta"
       root.previewError = record.error
@@ -1652,21 +1669,72 @@ PanelBase {
     return mime.indexOf("video/") === 0 ? "video" : ""
   }
 
-  function requestThumb(source, path, token, preload) {
+  function requestThumb(source, path, token, preload, page) {
     const ratio = root.modelData ? root.modelData.devicePixelRatio : 1
-    ExplorerPreview.requestThumb(source, path, token, preload, Math.round(previewImage.width * ratio), Math.round(previewImage.height * ratio))
+    ExplorerPreview.requestThumb(source, path, token, preload, Math.round(previewImage.width * ratio), Math.round(previewImage.height * ratio), page)
   }
 
-  function showThumb(file) {
+  function thumbRecord(mime, file, pages) {
+    return {
+      kind: "thumb",
+      mime: mime,
+      file: file,
+      pages: pages,
+      pageFiles: [file]
+    }
+  }
+
+  function showThumb(record) {
     root.previewKind = "image"
     root.previewImageSource = "thumb"
-    root.previewImagePath = file
+    root.previewImagePath = record.file
     root.previewImageState = previewImage.status === Image.Ready ? "ready" : "loading"
+    root.previewPages = record.pages
+    root.previewPageFiles = record.pageFiles.slice()
+    pageScroll.snap()
+    pageView.contentY = 0
+    root.requestPdfPages()
   }
 
-  function finishThumb(token, path, code, file) {
+  function requestPdfPages() {
+    if (root.previewKind !== "image" || root.previewImageSource !== "thumb" || root.previewPages <= 1 || root.pdfPagePending > 0 || pageView.height <= 0) {
+      return
+    }
+    const first = Math.floor(pageView.contentY / pageView.height)
+    const last = Math.min(root.previewPages - 1, first + 1)
+    for (let i = Math.max(0, first); i <= last; i++) {
+      if (root.previewPageFiles[i] === undefined) {
+        root.pdfPagePending = i + 1
+        root.requestThumb("pdf", root.previewTarget, root.previewGeneration, false, i + 1)
+        return
+      }
+    }
+  }
+
+  function finishPdfPage(token, path, code, file, page) {
+    const entry = root.previewEntry
+    const record = entry && token === root.previewGeneration && path === root.previewTarget ? previewCache.peek(path, entry) : null
+    if (!record) {
+      if (code === 0) {
+        ExplorerPreview.discardThumb(file)
+      }
+      return
+    }
+    root.pdfPagePending = 0
+    record.pageFiles[page - 1] = file
+    const files = root.previewPageFiles.slice()
+    files[page - 1] = file
+    root.previewPageFiles = files
+    root.requestPdfPages()
+  }
+
+  function finishThumb(token, path, code, file, page, pages) {
     if (token && token.preload) {
-      root.finishPreloadThumb(token, code, file)
+      root.finishPreloadThumb(token, code, file, pages)
+      return
+    }
+    if (page > 1) {
+      root.finishPdfPage(token, path, code, file, page)
       return
     }
     const entry = root.previewEntry
@@ -1684,15 +1752,12 @@ PanelBase {
       }, root.thumbSource(root.previewMime, entry) === "video" ? "Cannot render this video" : "Cannot render this PDF")
       return
     }
-    previewCache.put(path, entry, {
-      kind: "thumb",
-      mime: root.previewMime,
-      file: file
-    })
-    root.showThumb(file)
+    const record = root.thumbRecord(root.previewMime, file, pages)
+    previewCache.put(path, entry, record)
+    root.showThumb(record)
   }
 
-  function finishPreloadThumb(token, code, file) {
+  function finishPreloadThumb(token, code, file, pages) {
     if (code !== 0) {
       return
     }
@@ -1700,11 +1765,7 @@ PanelBase {
       ExplorerPreview.discardThumb(file)
       return
     }
-    previewCache.put(token.path, token.entry, {
-      kind: "thumb",
-      mime: token.mime,
-      file: file
-    })
+    previewCache.put(token.path, token.entry, root.thumbRecord(token.mime, file, pages))
   }
 
   function finishImageConvert(token, path, tempPath, ok) {
@@ -2661,8 +2722,15 @@ PanelBase {
         parent: root.scrollStateFor(parentColumn),
         current: root.scrollStateFor(currentColumn),
         preview: root.scrollStateFor(previewColumn),
-        text: root.textScrollState()
+        text: root.textScrollState(),
+        pages: {
+          contentY: Math.round(pageView.contentY),
+          maxScroll: Math.round(pageScroll.maxScroll),
+          animating: pageScroll.animating
+        }
       },
+      previewPages: root.previewPages,
+      previewPagesLoaded: root.previewPageFiles.filter(file => file).length,
       visible: root.visibleNames()
     }
   }
@@ -2917,7 +2985,11 @@ PanelBase {
 
     onDropped: record => {
       if (record.kind === "thumb") {
-        ExplorerPreview.discardThumb(record.file)
+        record.pageFiles.forEach(file => {
+          if (file) {
+            ExplorerPreview.discardThumb(file)
+          }
+        })
       }
     }
   }
@@ -2955,8 +3027,8 @@ PanelBase {
       root.finishText(token, path, code, text, lines)
     }
 
-    function onThumbReady(token, path, code, file) {
-      root.finishThumb(token, path, code, file)
+    function onThumbReady(token, path, code, file, page, pages) {
+      root.finishThumb(token, path, code, file, page, pages)
     }
 
     function onConvertReady(token, path, tempPath, ok) {
@@ -3407,36 +3479,90 @@ PanelBase {
             onWheel: event => root.wheelScroll(textPreviewScroll, event)
           }
 
-          Item {
+          Flickable {
+            id: pageView
+
             anchors.fill: parent
-            anchors.margins: previewPane.padding
             visible: root.previewKind === "image"
+            contentWidth: width
+            contentHeight: height * root.previewPages
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            interactive: false
+            onContentYChanged: root.requestPdfPages()
 
-            Image {
-              id: previewImage
+            Item {
+              width: pageView.width
+              height: pageView.height
 
-              anchors.fill: parent
-              source: root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : ""
-              fillMode: Image.PreserveAspectFit
-              asynchronous: true
-              cache: root.previewImageSource === "native"
-              sourceSize.width: root.previewImageSource === "thumb" ? 0 : Math.max(1, Math.round(width * 2))
+              Image {
+                id: previewImage
 
-              onStatusChanged: {
-                if (root.previewKind !== "image") {
-                  return
-                }
-                if (status === Image.Loading) {
-                  root.previewImageState = "loading"
-                } else if (status === Image.Ready) {
-                  root.previewImageState = "ready"
-                } else if (status === Image.Error) {
-                  root.failImage(root.previewTarget)
-                } else {
-                  root.previewImageState = "null"
+                anchors.fill: parent
+                anchors.margins: previewPane.padding
+                source: root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : ""
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                cache: root.previewImageSource === "native"
+                sourceSize.width: root.previewImageSource === "thumb" ? 0 : Math.max(1, Math.round(width * 2))
+
+                onStatusChanged: {
+                  if (root.previewKind !== "image") {
+                    return
+                  }
+                  if (status === Image.Loading) {
+                    root.previewImageState = "loading"
+                  } else if (status === Image.Ready) {
+                    root.previewImageState = "ready"
+                  } else if (status === Image.Error) {
+                    root.failImage(root.previewTarget)
+                  } else {
+                    root.previewImageState = "null"
+                  }
                 }
               }
             }
+
+            Repeater {
+              model: root.previewPages - 1
+
+              delegate: Item {
+                id: pageItem
+
+                required property int index
+                readonly property string file: root.previewPageFiles[pageItem.index + 1] || ""
+
+                y: (pageItem.index + 1) * pageView.height
+                width: pageView.width
+                height: pageView.height
+
+                Image {
+                  anchors.fill: parent
+                  anchors.margins: previewPane.padding
+                  source: pageItem.file.length > 0 ? root.imageUrl(pageItem.file, "") : ""
+                  fillMode: Image.PreserveAspectFit
+                  asynchronous: true
+                  cache: false
+                }
+              }
+            }
+          }
+
+          SmoothScroll {
+            id: pageScroll
+
+            target: pageView
+            snapStops: root.pageStops
+            snapRows: 1
+            anchors.fill: pageView
+          }
+
+          MouseArea {
+            anchors.fill: pageView
+            acceptedButtons: Qt.NoButton
+            visible: pageView.visible && root.previewPages > 1
+            onWheel: event => root.wheelScroll(pageScroll, event)
           }
 
           Column {

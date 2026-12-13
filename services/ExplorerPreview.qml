@@ -8,7 +8,7 @@ Singleton {
 
   signal mimeReady(var token, string path, int code, string text)
   signal textReady(var token, string path, int code, string text, int lines)
-  signal thumbReady(var token, string path, int code, string file)
+  signal thumbReady(var token, string path, int code, string file, int page, int pages)
   signal convertReady(var token, string path, string tempPath, bool ok)
 
   readonly property int lineChars: 400
@@ -86,11 +86,12 @@ Singleton {
     })
   }
 
-  function requestThumb(source, path, token, preload, width, height) {
+  function requestThumb(source, path, token, preload, width, height, page) {
     root.enqueue("thumb", path, token, preload === true, {
       source: source,
       width: width,
-      height: height
+      height: height,
+      page: page || 1
     })
   }
 
@@ -160,7 +161,7 @@ Singleton {
     } else if (kind === "thumb") {
       root.thumbSeq += 1
       job.file = root.thumbDir + "/" + root.thumbSeq + ".webp"
-      proc.command = [root.thumbScript, job.options.source, job.path, job.file, String(job.options.width), String(job.options.height)]
+      proc.command = [root.thumbScript, job.options.source, job.path, job.file, String(job.options.width), String(job.options.height), String(job.options.page)]
     } else {
       proc.command = root.textCommand(job.path, job.options.lines)
     }
@@ -185,14 +186,14 @@ Singleton {
     root.pumpJob()
   }
 
-  function finishThumb(code) {
+  function finishThumb(code, text) {
     const job = thumbProc.job
     thumbProc.job = null
     if (job) {
       if (code !== 0) {
         root.discardThumb(job.file)
       }
-      root.thumbReady(job.token, job.path, code, code === 0 ? job.file : "")
+      root.thumbReady(job.token, job.path, code, code === 0 ? job.file : "", job.options.page, Math.max(1, parseInt(text) || 1))
     }
     root.pumpJob()
   }
@@ -315,12 +316,14 @@ Singleton {
 
     running: false
     stdout: StdioCollector {
+      id: thumbOut
+
       waitForEnd: true
     }
     stderr: StdioCollector {
       waitForEnd: true
     }
-    onExited: code => root.finishThumb(code)
+    onExited: code => root.finishThumb(code, thumbOut.text)
   }
 
   Process {
