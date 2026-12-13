@@ -311,3 +311,27 @@ without waiting for the startup scan; the scan (fd over the theme
 directories) rewrites the cache only when the discovered name set changed.
 _Avoid_: icon cache (that name belongs to AppIconCache's per-app audio
 overrides), icon theme
+
+## Explorer
+
+**Explorer**:
+The shell's keyboard-driven, read-only path picker: browse the filesystem in
+Miller columns with vim-style keys, choose a file or directory, and hand it
+to a Path action. It never creates, renames, moves or deletes anything.
+_Avoid_: file manager (that is Strata), file browser
+
+**Path action**:
+One thing the Explorer can do with the chosen path: open in VS Code, open a
+terminal there, open with the default app, copy the path, edit in nvim, or
+open in Strata.
+_Avoid_: command, handler, open-with
+
+**Bookmark**:
+One of the Explorer's twelve numbered quick-jump directories, reached with
+F1–F12. Only directories can be Bookmarks. Survives restarts.
+_Avoid_: pin, pinned path (Pinned is the music collection), favorite
+
+**Linemode**:
+The single extra per-row field the Explorer's current column shows: size,
+modified time, permissions, owner, or none. Independent of the sort order.
+_Avoid_: detail column, info
