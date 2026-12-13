@@ -139,6 +139,8 @@ PanelBase {
   property string flashText: ""
   property string dragPath: ""
   property var countCache: ({})
+  property var probeCache: ({})
+  readonly property int largeDirItems: 20000
   property SmoothScroll activeScroll: null
 
   function sortDescending() {
@@ -690,7 +692,9 @@ PanelBase {
     root.actionSelection = 0
     root.flashText = ""
     root.countCache = ({})
+    root.probeCache = ({})
     ExplorerDir.clearCountQueue()
+    ExplorerDir.clearProbeQueue()
     root.clearSearch()
   }
 
@@ -706,10 +710,18 @@ PanelBase {
     root.loadParent()
   }
 
+  function cancelReads() {
+    ExplorerDir.cancelRole(root, "current")
+    ExplorerDir.cancelRole(root, "parent")
+    ExplorerDir.cancelRole(root, "preview")
+    ExplorerDir.cancelRole(root, "preload")
+  }
+
   function navigateTo(path, selectName) {
     if (path === root.currentPath) {
       return
     }
+    root.cancelReads()
     root.rememberCursor()
     root.clearSearch()
     root.previousPath = root.currentPath
@@ -842,6 +854,7 @@ PanelBase {
 
   function invalidatePreview() {
     root.previewGeneration += 1
+    ExplorerDir.cancelRole(root, "preview")
     ExplorerPreview.clearPending()
     ExplorerPreview.clearConvertQueue()
     previewTimer.stop()
@@ -934,10 +947,33 @@ PanelBase {
     }
     root.previewEntries = []
     root.previewAll = []
+    const probed = root.probeCache[path]
+    if (probed === undefined) {
+      root.loadingPreview = true
+      root.slowPreview = false
+      previewSlowTimer.restart()
+      ExplorerDir.requestProbe(path, true)
+      return
+    }
+    if (probed > root.largeDirItems) {
+      root.loadingPreview = false
+      root.slowPreview = false
+      previewSlowTimer.stop()
+      root.previewError = "Large directory (more than " + root.formatCount(root.largeDirItems) + " items). Press l to open."
+      root.previewReason = "large-directory"
+      return
+    }
     root.loadingPreview = true
     root.slowPreview = false
     previewSlowTimer.restart()
     root.enqueueRead(path, "preview")
+  }
+
+  function receiveProbe(path, count) {
+    root.probeCache[path] = count
+    if (root.open && root.previewKind === "dir" && root.previewTarget === path && root.previewPath === path) {
+      root.loadPreviewDir(path)
+    }
   }
 
   function finishMime(token, path, code, text) {
@@ -1087,6 +1123,10 @@ PanelBase {
       "application/x-perl": true
     }
     return exact[mime] === true
+  }
+
+  function formatCount(count) {
+    return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
   }
 
   function formatSize(bytes) {
@@ -1494,7 +1534,12 @@ PanelBase {
     }
     root.cache[path] = listing
     root.lastReadMs = ms
-    root.deliver(role, path, listing)
+    const slots = ["current", "parent", "preview"]
+    for (let i = 0; i < slots.length; i++) {
+      if (root.deliveryTarget(slots[i], path)) {
+        root.deliver(slots[i], path, listing)
+      }
+    }
   }
 
   function moveSelection(delta) {
@@ -2173,6 +2218,10 @@ PanelBase {
 
     function onCountsProgressed() {
       root.requestVisibleCounts()
+    }
+
+    function onProbeReady(path, count) {
+      root.receiveProbe(path, count)
     }
   }
 

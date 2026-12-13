@@ -9,10 +9,12 @@ Singleton {
   signal readReady(var owner, string role, string path, var entries, bool denied, int readMs, int buildMs)
   signal countReady(string path, int count)
   signal countsProgressed
+  signal probeReady(string path, int count)
 
   readonly property string padZeros: "000000000000"
   readonly property int linkTargetChunkSize: 1000
   readonly property int countQueueLimit: 64
+  readonly property int probeLimit: 20001
 
   property var userNames: ({})
   property var groupNames: ({})
@@ -20,6 +22,7 @@ Singleton {
   property int selfUid: -1
 
   property var readQueue: []
+  property var activeJob: null
   property bool readBusy: false
   property real readStarted: 0
   property real parseStart: 0
@@ -34,9 +37,20 @@ Singleton {
   property var countQueue: []
   property bool countBusy: false
 
+  property var probeQueue: []
+  property bool probeBusy: false
+
   function request(path, role, owner) {
+    const active = root.activeJob
+    if (active && active.owner === owner && active.path === path) {
+      return
+    }
     for (let i = 0; i < root.readQueue.length; i++) {
-      if (root.readQueue[i].owner === owner && root.readQueue[i].path === path && root.readQueue[i].role === role) {
+      const queued = root.readQueue[i]
+      if (queued.owner === owner && queued.path === path) {
+        if (role !== "preload") {
+          queued.role = role
+        }
         return
       }
     }
@@ -52,7 +66,52 @@ Singleton {
     root.readQueue = []
   }
 
+  function cancelRole(owner, role) {
+    root.readQueue = root.readQueue.filter(job => job.owner !== owner || job.role !== role)
+  }
+
+  function requestProbe(path, urgent) {
+    const at = root.probeQueue.indexOf(path)
+    if (at >= 0) {
+      if (!urgent || at === 0) {
+        return
+      }
+      root.probeQueue.splice(at, 1)
+    }
+    if (urgent) {
+      root.probeQueue.unshift(path)
+    } else {
+      root.probeQueue.push(path)
+    }
+    root.pumpProbe()
+  }
+
+  function clearProbeQueue() {
+    root.probeQueue = []
+  }
+
+  function pumpProbe() {
+    if (root.probeBusy || root.probeQueue.length === 0) {
+      return
+    }
+    const path = root.probeQueue.shift()
+    root.probeBusy = true
+    probeProc.job = path
+    probeProc.command = ["sh", "-c", "find -H \"$1\" -mindepth 1 -maxdepth 1 -printf . 2>/dev/null | head -c " + root.probeLimit + " | wc -c", "sh", path]
+    probeProc.running = true
+  }
+
+  function finishProbe(text) {
+    const path = probeProc.job
+    probeProc.job = ""
+    root.probeBusy = false
+    const count = parseInt(text.trim())
+    root.probeReady(path, isNaN(count) ? -1 : count)
+    root.pumpProbe()
+  }
+
   function finishRead(job, entries, denied, ms, buildMs) {
+    root.activeJob = null
     root.readReady(job.owner, job.role, job.path, entries, denied, ms, buildMs)
     root.readBusy = false
     root.pumpRead()
@@ -62,7 +121,15 @@ Singleton {
     if (root.readBusy || root.readQueue.length === 0) {
       return
     }
-    const job = root.readQueue.shift()
+    let next = 0
+    for (let i = 0; i < root.readQueue.length; i++) {
+      if (root.readQueue[i].role !== "preload") {
+        next = i
+        break
+      }
+    }
+    const job = root.readQueue.splice(next, 1)[0]
+    root.activeJob = job
     root.readBusy = true
     root.readStarted = Date.now()
     readProc.job = job
@@ -386,6 +453,23 @@ Singleton {
       waitForEnd: true
     }
     onExited: code => root.finishCount(code, countOut.text)
+  }
+
+  Process {
+    id: probeProc
+
+    property string job: ""
+
+    running: false
+    stdout: StdioCollector {
+      id: probeOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: root.finishProbe(probeOut.text)
   }
 
   Process {

@@ -10,7 +10,7 @@ Singleton {
   signal textReady(var token, string path, int code, string text)
   signal convertReady(var token, string path, string tempPath, bool ok)
 
-  property var pendingJob: null
+  property var jobQueue: []
   property bool busy: false
   property var pendingConvert: null
   property string tempPath: ""
@@ -21,37 +21,47 @@ Singleton {
     return ["sh", "-c", script, "sh", path]
   }
 
-  function requestMime(path, token) {
-    root.pendingJob = {
-      kind: "mime",
-      path: path,
-      token: token
-    }
-    root.pumpJob()
+  function requestMime(path, token, preload) {
+    root.enqueue("mime", path, token, preload === true)
   }
 
-  function requestText(path, token) {
-    root.pendingJob = {
-      kind: "text",
-      path: path,
-      token: token
+  function requestText(path, token, preload) {
+    root.enqueue("text", path, token, preload === true)
+  }
+
+  function enqueue(kind, path, token, preload) {
+    if (!preload) {
+      root.jobQueue = root.jobQueue.filter(job => job.preload)
     }
+    root.jobQueue.push({
+      kind: kind,
+      path: path,
+      token: token,
+      preload: preload
+    })
     root.pumpJob()
   }
 
   function clearPending() {
-    root.pendingJob = null
+    root.jobQueue = root.jobQueue.filter(job => job.preload)
+  }
+
+  function clearPreloads() {
+    root.jobQueue = root.jobQueue.filter(job => !job.preload)
   }
 
   function pumpJob() {
-    if (root.busy) {
+    if (root.busy || root.jobQueue.length === 0) {
       return
     }
-    const job = root.pendingJob
-    root.pendingJob = null
-    if (!job) {
-      return
+    let next = 0
+    for (let i = 0; i < root.jobQueue.length; i++) {
+      if (!root.jobQueue[i].preload) {
+        next = i
+        break
+      }
     }
+    const job = root.jobQueue.splice(next, 1)[0]
     root.busy = true
     if (job.kind === "mime") {
       mimeProc.job = job
