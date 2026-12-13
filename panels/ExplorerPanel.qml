@@ -312,22 +312,23 @@ PanelBase {
     root.sortGroup = null
   }
 
-  function entryByName(listing, name) {
-    if (!listing.byName) {
-      const map = new Map()
-      const list = listing.source || listing.entries
-      for (let i = 0; i < list.length; i++) {
-        map.set(list[i].name, list[i])
-      }
-      listing.byName = map
-    }
-    return listing.byName.get(name) || null
-  }
-
   function entryFor(path) {
     const parent = root.parentOf(path)
     const listing = parent === path ? null : root.cache[parent]
-    return listing ? root.entryByName(listing, root.baseName(path)) : null
+    if (!listing) {
+      return null
+    }
+    const list = listing.source || listing.entries
+    if (list.length > root.largeDirItems) {
+      return null
+    }
+    const name = root.baseName(path)
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].name === name) {
+        return list[i]
+      }
+    }
+    return null
   }
 
   function stampFor(path) {
@@ -1806,7 +1807,7 @@ PanelBase {
     ExplorerDir.request(path, role, root)
   }
 
-  function receiveRead(role, path, entries, denied, readMs, buildMs) {
+  function receiveRead(path, entries, denied, readMs, buildMs) {
     root.buildMs = buildMs
     const field = root.sortField
     const reverse = root.sortReverse
@@ -1817,7 +1818,7 @@ PanelBase {
     const sortStart = Date.now()
     root.requestSort(entries, field, reverse, holder, sorted => {
       root.sortMs = Date.now() - sortStart
-      root.finishRead(role, path, sorted, denied, readMs, field, reverse, holder)
+      root.finishRead(path, sorted, denied, readMs, field, reverse, holder)
     })
   }
 
@@ -1828,7 +1829,7 @@ PanelBase {
     root.sortForDelivery(role, path, listing)
   }
 
-  function finishRead(role, path, entries, denied, ms, field, reverse, holder) {
+  function finishRead(path, entries, denied, ms, field, reverse, holder) {
     const listing = {
       entries: entries,
       denied: denied,
@@ -1839,9 +1840,9 @@ PanelBase {
     }
     const stamp = root.readStamps[path]
     listing.stamp = stamp === undefined ? null : stamp
-    listing.watched = root.watchedPaths.indexOf(path) >= 0
     delete root.readStamps[path]
     root.cache[path] = listing
+    listing.watched = root.watchTargets().indexOf(path) >= 0
     root.lastReadMs = ms
     root.updateWatch()
     const slots = ["current", "parent", "preview"]
@@ -2560,7 +2561,7 @@ PanelBase {
       if (owner !== root) {
         return
       }
-      root.receiveRead(role, path, entries, denied, readMs, buildMs)
+      root.receiveRead(path, entries, denied, readMs, buildMs)
     }
 
     function onCountReady(path, count) {
