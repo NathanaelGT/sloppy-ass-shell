@@ -4428,6 +4428,14 @@ PanelBase {
               anchors.rightMargin: previewPane.padding
               height: Math.round(36 * Theme.scale)
 
+              Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Theme.surfaceHigher
+              }
+
               Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
