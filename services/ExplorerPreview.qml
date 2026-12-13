@@ -7,7 +7,7 @@ Singleton {
   id: root
 
   signal mimeReady(var token, string path, int code, string text)
-  signal textReady(var token, string path, int code, string text, int lines)
+  signal textReady(var token, string path, int code, string text, int lines, int total)
   signal thumbReady(var token, string path, int code, string file, int page, int pages)
   signal convertReady(var token, string path, string tempPath, bool ok)
 
@@ -71,18 +71,19 @@ Singleton {
     return ["sh", "-c", script, "sh", path]
   }
 
-  function textCommand(path, lines) {
-    const script = "set -o pipefail; head -n \"$2\" -- \"$1\" | LC_ALL=C.UTF-8 gawk -v width=\"$3\" '{ print substr($0, 1, width) }' | bat --color=always --style=plain --theme 'Catppuccin Mocha' --file-name \"$1\""
-    return ["sh", "-c", script, "sh", path, String(lines), String(root.lineChars)]
+  function textCommand(path, lines, count) {
+    const script = "set -o pipefail; if [ \"$4\" = 1 ]; then LC_ALL=C gawk 'END { print NR }' < \"$1\" || exit; fi; head -n \"$2\" -- \"$1\" | LC_ALL=C.UTF-8 gawk -v width=\"$3\" '{ print substr($0, 1, width) }' | bat --color=always --style=plain --theme 'Catppuccin Mocha' --file-name \"$1\""
+    return ["sh", "-c", script, "sh", path, String(lines), String(root.lineChars), count ? "1" : "0"]
   }
 
   function requestMime(path, token, preload) {
     root.enqueue("mime", path, token, preload === true)
   }
 
-  function requestText(path, token, preload, lines) {
+  function requestText(path, token, preload, lines, count) {
     root.enqueue("text", path, token, preload === true, {
-      lines: lines
+      lines: lines,
+      count: count === true
     })
   }
 
@@ -163,7 +164,7 @@ Singleton {
       job.file = root.thumbDir + "/" + root.thumbSeq + ".webp"
       proc.command = [root.thumbScript, job.options.source, job.path, job.file, String(job.options.width), String(job.options.height), String(job.options.page)]
     } else {
-      proc.command = root.textCommand(job.path, job.options.lines)
+      proc.command = root.textCommand(job.path, job.options.lines, job.options.count)
     }
     proc.running = true
   }
@@ -181,7 +182,9 @@ Singleton {
     const job = textProc.job
     textProc.job = null
     if (job) {
-      root.textReady(job.token, job.path, code, text, job.options.lines)
+      const cut = job.options.count ? text.indexOf("\n") : -1
+      const total = cut >= 0 ? parseInt(text.slice(0, cut)) : -1
+      root.textReady(job.token, job.path, code, cut >= 0 ? text.slice(cut + 1) : text, job.options.lines, total)
     }
     root.pumpJob()
   }

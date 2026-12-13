@@ -46,6 +46,8 @@ PanelBase {
   property string previewMime: ""
   property int previewLineCount: 0
   property int previewLineLimit: 0
+  property int previewTotalLines: -1
+  readonly property int textCountBytes: 102400
   property bool loadingMoreText: false
   readonly property int textLineHeight: Math.ceil(textMetrics.height)
   readonly property int textVisibleLines: Math.max(1, Math.floor(previewPane.height / root.textLineHeight))
@@ -1122,6 +1124,7 @@ PanelBase {
     root.previewTarget = ""
     root.previewMime = ""
     root.previewLineCount = 0
+    root.previewTotalLines = -1
     root.previewLineLimit = 0
     root.loadingMoreText = false
     root.previewError = ""
@@ -1198,6 +1201,7 @@ PanelBase {
     if (record.kind === "text") {
       root.previewKind = "text"
       root.previewLineCount = record.lineCount
+      root.previewTotalLines = record.totalLines
       root.previewLineLimit = record.lineLimit
       root.previewText = record.text
       root.loadMoreText()
@@ -1523,17 +1527,18 @@ PanelBase {
         error: ""
       })
     } else if (code === 0) {
-      ExplorerPreview.requestText(token.path, token, true, root.textFirstLines())
+      ExplorerPreview.requestText(token.path, token, true, root.textFirstLines(), previewCache.contentSize(entry) < root.textCountBytes)
     }
   }
 
-  function finishPreloadText(token, code, text, lines) {
+  function finishPreloadText(token, code, text, lines, total) {
     if (code === 0) {
       previewCache.put(token.path, token.entry, {
         kind: "text",
         mime: token.mime,
         lineCount: root.countLines(text),
         lineLimit: lines,
+        totalLines: total,
         text: ansiText.toRich(text)
       })
     }
@@ -1586,15 +1591,15 @@ PanelBase {
       })
       root.showNativeImage(path)
     } else if (code === 0 && root.isTextMime(root.previewMime)) {
-      ExplorerPreview.requestText(path, token, false, root.textFirstLines())
+      ExplorerPreview.requestText(path, token, false, root.textFirstLines(), previewCache.contentSize(entry) < root.textCountBytes)
     } else {
       root.applyMeta(job, code === 0 ? "" : "Cannot read file type")
     }
   }
 
-  function finishText(token, path, code, text, lines) {
+  function finishText(token, path, code, text, lines, total) {
     if (token && token.preload) {
-      root.finishPreloadText(token, code, text, lines)
+      root.finishPreloadText(token, code, text, lines, total)
       return
     }
     const entry = root.previewEntry
@@ -1606,12 +1611,16 @@ PanelBase {
       root.previewKind = "text"
       root.previewLineCount = root.countLines(text)
       root.previewLineLimit = lines
+      if (total >= 0) {
+        root.previewTotalLines = total
+      }
       root.previewText = ansiText.toRich(text)
       previewCache.put(path, entry, {
         kind: "text",
         mime: root.previewMime,
         lineCount: root.previewLineCount,
         lineLimit: lines,
+        totalLines: root.previewTotalLines,
         text: root.previewText
       })
       root.loadMoreText()
@@ -1833,6 +1842,51 @@ PanelBase {
       "application/x-perl": true
     }
     return exact[mime] === true
+  }
+
+  function itemCountText(count) {
+    return root.formatCount(count) + (count === 1 ? " item" : " items")
+  }
+
+  function selectedSizeText(entry, path) {
+    if (!entry.isDir) {
+      return root.formatSize(previewCache.contentSize(entry))
+    }
+    if (root.probeCache[path] > root.largeDirItems) {
+      return "over " + root.itemCountText(root.largeDirItems)
+    }
+    if (root.previewKind === "dir" && root.previewPath === path && root.previewReason === "" && !root.loadingPreview) {
+      return root.itemCountText(root.previewEntries.length)
+    }
+    return ""
+  }
+
+  function previewPositionText(entry, path) {
+    if (root.previewTarget !== path) {
+      return ""
+    }
+    if (root.previewKind === "text" && root.previewTotalLines > 0) {
+      return (Math.floor(textPreview.contentY / root.textLineHeight) + 1) + "/" + root.formatCount(root.previewTotalLines)
+    }
+    if (root.previewKind === "dir" && entry.isDir && root.previewReason === "" && !root.loadingPreview && root.previewEntries.length > 0 && !(root.probeCache[path] > root.largeDirItems)) {
+      return (Math.floor(previewColumn.contentY / root.rowHeight) + 1) + "/" + root.formatCount(root.previewEntries.length)
+    }
+    if (root.previewKind === "image" && root.previewImageSource === "thumb" && root.previewMime === "application/pdf" && pageView.height > 0) {
+      return (Math.floor(pageView.contentY / pageView.height + 0.5) + 1) + "/" + root.previewPages
+    }
+    return ""
+  }
+
+  function selectedInfoText() {
+    const entry = root.selectedEntry()
+    if (!entry) {
+      return ""
+    }
+    const path = root.childPath(root.currentPath, entry.name)
+    const parts = [root.selectedSizeText(entry, path)]
+    parts.push("modified " + root.formatMtime(previewCache.contentMtime(entry)))
+    parts.push(root.previewPositionText(entry, path))
+    return parts.filter(part => part.length > 0).join("  ·  ")
   }
 
   function formatCount(count) {
@@ -2730,6 +2784,8 @@ PanelBase {
         }
       },
       previewPages: root.previewPages,
+      previewTotalLines: root.previewTotalLines,
+      selectedInfo: root.selectedInfoText(),
       previewPagesLoaded: root.previewPageFiles.filter(file => file).length,
       visible: root.visibleNames()
     }
@@ -3023,8 +3079,8 @@ PanelBase {
       root.finishMime(token, path, code, text)
     }
 
-    function onTextReady(token, path, code, text, lines) {
-      root.finishText(token, path, code, text, lines)
+    function onTextReady(token, path, code, text, lines, total) {
+      root.finishText(token, path, code, text, lines, total)
     }
 
     function onThumbReady(token, path, code, file, page, pages) {
@@ -3158,7 +3214,7 @@ PanelBase {
       id: pathText
 
       anchors.left: parent.left
-      anchors.right: searchBox.left
+      anchors.right: infoText.left
       anchors.top: parent.top
       anchors.leftMargin: root.contentPad
       anchors.rightMargin: Theme.gap
@@ -3171,6 +3227,18 @@ PanelBase {
       font.weight: Font.Medium
       elide: Text.ElideMiddle
       verticalAlignment: Text.AlignVCenter
+    }
+
+    Text {
+      id: infoText
+
+      anchors.right: searchBox.left
+      anchors.rightMargin: Theme.gap
+      anchors.verticalCenter: pathText.verticalCenter
+      text: root.selectedInfoText()
+      color: Theme.overlay
+      font.family: Theme.fontFamily
+      font.pixelSize: Theme.fontSizeSmall
     }
 
     Rectangle {

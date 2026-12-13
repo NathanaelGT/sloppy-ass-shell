@@ -109,3 +109,9 @@ name.
 - Reading the first N entries of a large directory in `readdir` order:
   rejected in ADR 0020, since it is unsorted; the first-rows pass reads every
   name and sorts outside the shell instead.
+
+The path line ends with the selected row's info: size (items for a folder,
+"over 20,000 items" for a large one), modified time, and the preview position
+as top line / line count for text under 100 KiB (the text job counts the
+file's lines with `gawk` in the same run), top item / item count for a folder,
+and page / page count for a PDF; other previews show no position.

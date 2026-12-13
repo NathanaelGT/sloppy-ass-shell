@@ -121,7 +121,8 @@ belongs to), `previewMime`, `previewLineCount`, `previewError` and
 `previewPath`/`previewCount`. Text previews add `previewLineLimit` (lines
 requested so far), `textVisibleLines`, `textLineHeight`, `textBodyHeight` and
 `textContentY` (a multiple of `textLineHeight` at rest; a wheel notch is
-three lines). PDFs add `previewPages`, `previewPagesLoaded` and
+three lines). `selectedInfo` is the path line's info text and `previewTotalLines` the
+counted line total (-1 when not counted). PDFs add `previewPages`, `previewPagesLoaded` and
 `scrolls.pages` (a multiple of the pane height at rest); there is no scroll seam, so drive lazy loading with a `dotool`
 `mouseto` then `wheel` in one session (a wheel before any pointer motion is
 dropped). An image Qt cannot decode is
