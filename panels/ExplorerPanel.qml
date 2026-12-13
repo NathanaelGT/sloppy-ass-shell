@@ -1085,6 +1085,8 @@ PanelBase {
       root.previewText = record.text
     } else if (record.kind === "image") {
       root.showNativeImage(path)
+    } else if (record.kind === "pdf") {
+      root.showPdfPage(record.data)
     } else {
       root.previewKind = "meta"
       root.previewError = record.error
@@ -1308,7 +1310,7 @@ PanelBase {
         mime: mime
       })
     } else if (root.isPdfMime(mime) && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
-      return
+      ExplorerPreview.requestPdf(token.path, token, true)
     } else if (!small || (code === 0 && !root.isTextMime(mime))) {
       previewCache.put(token.path, entry, {
         kind: "meta",
@@ -1352,7 +1354,7 @@ PanelBase {
       mtime: previewCache.contentMtime(entry)
     }
     if (root.isPdfMime(root.previewMime) && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
-      root.showPdf(path)
+      ExplorerPreview.requestPdf(path, token)
     } else if (previewCache.contentSize(entry) > root.previewMaxBytes) {
       root.applyMeta(job, "")
     } else if (root.isImageName(entry.name) && root.previewMime.indexOf("image/") === 0) {
@@ -1416,7 +1418,7 @@ PanelBase {
     if (root.previewKind !== "image" || path !== root.previewTarget || root.previewImageState === "converting") {
       return
     }
-    if (root.previewImageSource === "converted") {
+    if (root.previewImageSource === "converted" || root.previewImageSource === "data") {
       root.previewKind = "meta"
       root.previewImageState = "error"
       root.previewError = "Cannot render this image"
@@ -1429,19 +1431,58 @@ PanelBase {
   }
 
   function requestImageConvert(path) {
-    ExplorerPreview.convert(path, root.previewGeneration, root.screenId, root.previewMime === "application/pdf")
+    ExplorerPreview.convert(path, root.previewGeneration, root.screenId)
   }
 
   function isPdfMime(mime) {
     return mime === "application/pdf"
   }
 
-  function showPdf(path) {
+  function showPdfPage(data) {
     root.previewKind = "image"
-    root.previewImageSource = "converted"
-    root.previewImagePath = ""
-    root.previewImageState = "converting"
-    root.requestImageConvert(path)
+    root.previewImageSource = "data"
+    root.previewImagePath = data
+    root.previewImageState = previewImage.status === Image.Ready ? "ready" : "loading"
+  }
+
+  function finishPdf(token, path, code, text) {
+    if (token && token.preload) {
+      root.finishPreloadPdf(token, code, text)
+      return
+    }
+    const entry = root.previewEntry
+    if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
+      return
+    }
+    if (code !== 0 || text.length === 0) {
+      root.applyMeta({
+        path: path,
+        gen: token,
+        entry: entry
+      }, "Cannot render this PDF")
+      return
+    }
+    const data = root.pdfDataUrl(text)
+    previewCache.put(path, entry, {
+      kind: "pdf",
+      mime: root.previewMime,
+      data: data
+    })
+    root.showPdfPage(data)
+  }
+
+  function finishPreloadPdf(token, code, text) {
+    if (code === 0 && text.length > 0) {
+      previewCache.put(token.path, token.entry, {
+        kind: "pdf",
+        mime: token.mime,
+        data: root.pdfDataUrl(text)
+      })
+    }
+  }
+
+  function pdfDataUrl(base64) {
+    return "data:image/png;base64," + base64
   }
 
   function finishImageConvert(token, path, tempPath, ok) {
@@ -2686,6 +2727,10 @@ PanelBase {
       root.finishText(token, path, code, text)
     }
 
+    function onPdfReady(token, path, code, text) {
+      root.finishPdf(token, path, code, text)
+    }
+
     function onConvertReady(token, path, tempPath, ok) {
       root.finishImageConvert(token, path, tempPath, ok)
     }
@@ -3082,7 +3127,7 @@ PanelBase {
               id: previewImage
 
               anchors.fill: parent
-              source: root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : ""
+              source: root.previewImageSource === "data" ? root.previewImagePath : (root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : "")
               fillMode: Image.PreserveAspectFit
               asynchronous: true
               cache: root.previewImageSource === "native"

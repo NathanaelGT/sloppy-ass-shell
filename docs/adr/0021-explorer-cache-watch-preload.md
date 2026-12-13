@@ -46,8 +46,9 @@ cancelled when the cursor moves; MIME and text jobs run in parallel, and MIME
 for well-known extensions is answered without spawning a process (other text
 files are recognised by `grep -I`). While the cursor moves faster than one row
 per 220 ms the reach becomes 14 rows ahead and 1 behind, re-planned every
-40 ms. PDFs are previewed as an image of the first page (`pdftoppm`, up to
-200 MiB) rendered on selection, not preloaded.
+40 ms. PDFs are previewed as an image of their first page only (`pdftoppm`
+piped through `base64`, up to 200 MiB), cached in memory as a data URL and
+preloaded like any other file.
 
 A directory over 20,000 entries is not read for the preview column; the
 column shows a notice until it is entered. The read queue is released when a

@@ -8,6 +8,7 @@ Singleton {
 
   signal mimeReady(var token, string path, int code, string text)
   signal textReady(var token, string path, int code, string text)
+  signal pdfReady(var token, string path, int code, string text)
   signal convertReady(var token, string path, string tempPath, bool ok)
 
   property var jobQueue: []
@@ -67,6 +68,10 @@ Singleton {
     root.enqueue("text", path, token, preload === true)
   }
 
+  function requestPdf(path, token, preload) {
+    root.enqueue("pdf", path, token, preload === true)
+  }
+
   function enqueue(kind, path, token, preload) {
     if (!preload) {
       root.jobQueue = root.jobQueue.filter(job => job.preload)
@@ -91,6 +96,7 @@ Singleton {
   function pumpJob() {
     root.startJob("mime", mimeProc)
     root.startJob("text", textProc)
+    root.startJob("pdf", pdfProc)
   }
 
   function startJob(kind, proc) {
@@ -124,6 +130,8 @@ Singleton {
     proc.job = job
     if (kind === "mime") {
       proc.command = root.mimeCommand(job.path)
+    } else if (kind === "pdf") {
+      proc.command = ["sh", "-c", "pdftoppm -png -f 1 -l 1 -singlefile -scale-to 1024 \"$1\" | base64 -w0", "sh", job.path]
     } else {
       proc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
     }
@@ -148,14 +156,22 @@ Singleton {
     root.pumpJob()
   }
 
+  function finishPdf(code, text) {
+    const job = pdfProc.job
+    pdfProc.job = null
+    if (job) {
+      root.pdfReady(job.token, job.path, code, text)
+    }
+    root.pumpJob()
+  }
+
   function tempPathFor(screenId) {
     return "/tmp/opencode/explorer-preview-" + Quickshell.processId + "-" + (screenId.length > 0 ? screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
   }
 
-  function convert(path, token, screenId, pdf) {
+  function convert(path, token, screenId) {
     root.pendingConvert = {
       path: path,
-      pdf: pdf === true,
       token: token,
       tempPath: root.tempPathFor(screenId)
     }
@@ -176,7 +192,7 @@ Singleton {
       return
     }
     convertProc.job = job
-    convertProc.command = job.pdf ? ["pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "1024", job.path, job.tempPath.slice(0, -4)] : ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + job.tempPath]
+    convertProc.command = ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + job.tempPath]
     root.tempPath = job.tempPath
     root.tempActive = true
     convertProc.running = true
@@ -256,6 +272,23 @@ Singleton {
       waitForEnd: true
     }
     onExited: code => root.finishText(code, textOut.text)
+  }
+
+  Process {
+    id: pdfProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: pdfOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishPdf(code, pdfOut.text)
   }
 
   Process {
