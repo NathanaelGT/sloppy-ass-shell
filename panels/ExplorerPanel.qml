@@ -143,6 +143,12 @@ PanelBase {
   property var readStamps: ({})
   property var watchedPaths: []
   property string previewStamp: ""
+  property string previewImageStamp: ""
+  property int selectionDirection: 1
+  property int lastSelected: -1
+  property var preloadImages: []
+  readonly property int preloadReach: 2
+  readonly property int preloadDirItems: 2000
   property int refreshIndex: -1
   readonly property int largeDirItems: 20000
   property SmoothScroll activeScroll: null
@@ -405,6 +411,8 @@ PanelBase {
   }
 
   function releaseCaches() {
+    preloadTimer.stop()
+    root.preloadImages = []
     root.cache = ({})
     root.readStamps = ({})
     root.probeCache = ({})
@@ -977,6 +985,7 @@ PanelBase {
     root.previewImagePath = ""
     root.previewImageState = ""
     root.previewImageSource = ""
+    root.previewImageStamp = ""
     root.previewEntry = null
     root.previewEntries = []
     root.previewAll = []
@@ -1041,16 +1050,20 @@ PanelBase {
     }
   }
 
+  function imageUrl(path, stamp) {
+    return root.fileUri(path) + (stamp.length > 0 ? "?m=" + stamp : "")
+  }
+
   function showNativeImage(path) {
-    const source = root.fileUri(path)
+    root.previewImageStamp = String(root.previewEntry.mtime)
     root.previewKind = "image"
-    root.previewImagePath = path
     root.previewImageSource = "native"
-    if (previewImage.source === source && previewImage.status === Image.Error) {
+    root.previewImagePath = path
+    if (previewImage.status === Image.Error) {
       root.previewImageState = "converting"
       root.requestImageConvert(path)
     } else {
-      root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
+      root.previewImageState = previewImage.status === Image.Ready ? "ready" : "loading"
     }
   }
 
@@ -1151,12 +1164,106 @@ PanelBase {
 
   function receiveProbe(path, count) {
     root.probeCache[path] = count
+    preloadTimer.restart()
     if (root.open && root.previewKind === "dir" && root.previewTarget === path && root.previewPath === path) {
       root.loadPreviewDir(path)
     }
   }
 
+  function preloadOrder() {
+    const out = []
+    for (let step = 1; step <= root.preloadReach; step++) {
+      out.push(root.selectionDirection * step)
+      out.push(-root.selectionDirection * step)
+    }
+    return out
+  }
+
+  function schedulePreloads() {
+    ExplorerPreview.clearPreloads()
+    ExplorerDir.cancelRole(root, "preload")
+    const images = []
+    if (root.open && root.selected >= 0) {
+      const deltas = root.preloadOrder()
+      for (let i = 0; i < deltas.length; i++) {
+        const entry = root.currentEntries[root.selected + deltas[i]]
+        if (!entry || entry.broken || !root.isEntryReadable(entry)) {
+          continue
+        }
+        const path = root.childPath(root.currentPath, entry.name)
+        if (entry.isDir) {
+          root.preloadDir(path, entry)
+        } else {
+          root.preloadFile(path, entry, images)
+        }
+      }
+    }
+    root.preloadImages = images
+  }
+
+  function preloadDir(path, entry) {
+    if (entry.isLink || root.validListing(path)) {
+      return
+    }
+    const probed = root.probeCache[path]
+    if (probed === undefined) {
+      ExplorerDir.requestProbe(path, false)
+    } else if (probed >= 0 && probed <= root.preloadDirItems) {
+      root.requestRead(path, "preload")
+    }
+  }
+
+  function preloadFile(path, entry, images) {
+    if (entry.size <= root.previewMaxBytes && root.isImageName(entry.name)) {
+      images.push(root.imageUrl(path, String(entry.mtime)))
+    }
+    if (previewCache.peek(path, entry)) {
+      return
+    }
+    ExplorerPreview.requestMime(path, {
+      preload: true,
+      path: path,
+      entry: entry
+    }, true)
+  }
+
+  function finishPreloadMime(token, code, text) {
+    const entry = token.entry
+    const mime = text.trim().split("\n")[0] || "application/octet-stream"
+    token.mime = mime
+    const small = entry.size <= root.previewMaxBytes
+    if (small && root.isImageName(entry.name) && mime.indexOf("image/") === 0) {
+      previewCache.put(token.path, entry, {
+        kind: "image",
+        mime: mime
+      })
+    } else if (!small || (code === 0 && !root.isTextMime(mime))) {
+      previewCache.put(token.path, entry, {
+        kind: "meta",
+        mime: mime,
+        error: ""
+      })
+    } else if (code === 0) {
+      ExplorerPreview.requestText(token.path, token, true)
+    }
+  }
+
+  function finishPreloadText(token, code, text) {
+    if (code === 0) {
+      previewCache.put(token.path, token.entry, {
+        kind: "text",
+        mime: token.mime,
+        lineCount: root.countLines(text),
+        text: ansiText.toRich(text)
+      })
+    }
+  }
+
   function finishMime(token, path, code, text) {
+    if (token && token.preload) {
+      root.finishPreloadMime(token, code, text)
+      return
+    }
     const entry = root.previewEntry
     if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
       return
@@ -1188,6 +1295,10 @@ PanelBase {
   }
 
   function finishText(token, path, code, text) {
+    if (token && token.preload) {
+      root.finishPreloadText(token, code, text)
+      return
+    }
     const entry = root.previewEntry
     if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
       return
@@ -2209,6 +2320,7 @@ PanelBase {
       previews: previewCache.paths(),
       previewHits: previewCache.hits,
       previewMisses: previewCache.misses,
+      preloadImages: root.preloadImages,
       probes: root.probeCache,
       watched: root.watchedPaths,
       readQueue: ExplorerDir.readQueue.map(job => job.role + ":" + job.path),
@@ -2392,7 +2504,14 @@ PanelBase {
     }
   }
 
-  onSelectedChanged: root.schedulePreview()
+  onSelectedChanged: {
+    if (root.selected !== root.lastSelected) {
+      root.selectionDirection = root.selected >= root.lastSelected ? 1 : -1
+      root.lastSelected = root.selected
+    }
+    root.schedulePreview()
+    preloadTimer.restart()
+  }
 
   Connections {
     target: currentColumn
@@ -2479,6 +2598,34 @@ PanelBase {
     interval: 2200
     running: false
     onTriggered: root.flashText = ""
+  }
+
+  Timer {
+    id: preloadTimer
+
+    interval: 150
+    running: false
+    onTriggered: root.schedulePreloads()
+  }
+
+  Item {
+    visible: false
+
+    Repeater {
+      model: root.preloadImages
+
+      Image {
+        required property string modelData
+
+        width: 1
+        height: 1
+        source: modelData
+        asynchronous: true
+        cache: true
+        fillMode: Image.PreserveAspectFit
+        sourceSize.width: Math.max(1, Math.round(previewImage.width * 2))
+      }
+    }
   }
 
   Timer {
@@ -2819,10 +2966,10 @@ PanelBase {
               id: previewImage
 
               anchors.fill: parent
-              source: root.previewImagePath.length > 0 ? root.fileUri(root.previewImagePath) : ""
+              source: root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : ""
               fillMode: Image.PreserveAspectFit
               asynchronous: true
-              cache: false
+              cache: root.previewImageSource === "native"
               sourceSize.width: Math.max(1, Math.round(width * 2))
 
               onStatusChanged: {
