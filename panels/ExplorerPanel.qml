@@ -3354,7 +3354,7 @@ PanelBase {
         ExplorerColumn {
           id: parentColumn
 
-          width: Math.round(columnsArea.width / 8)
+          width: Math.round(columnsArea.width / 8) - previewPane.padding
           height: parent.height
           entries: root.parentEntries
           cursor: root.parentIndex()
@@ -3364,16 +3364,26 @@ PanelBase {
           onRowClicked: index => root.clickParentRow(index)
         }
 
+        Item {
+          width: previewPane.padding
+          height: parent.height
+        }
+
         Rectangle {
           width: 1
           height: parent.height
           color: Theme.surfaceHigher
         }
 
+        Item {
+          width: previewPane.padding
+          height: parent.height
+        }
+
         ExplorerColumn {
           id: currentColumn
 
-          width: Math.round(columnsArea.width * 3 / 8)
+          width: Math.round(columnsArea.width * 3 / 8) - previewPane.padding * 2
           height: parent.height
           entries: root.currentEntries
           cursor: root.selected
@@ -3401,6 +3411,11 @@ PanelBase {
           }
         }
 
+        Item {
+          width: previewPane.padding
+          height: parent.height
+        }
+
         Rectangle {
           width: 1
           height: parent.height
@@ -3412,7 +3427,7 @@ PanelBase {
 
           readonly property int padding: Math.round(10 * Theme.scale)
 
-          width: columnsArea.width - parentColumn.width - Math.round(columnsArea.width * 3 / 8) - 2
+          width: columnsArea.width - Math.round(columnsArea.width / 8) - Math.round(columnsArea.width * 3 / 8) - 2
           height: parent.height
 
           ExplorerColumn {
