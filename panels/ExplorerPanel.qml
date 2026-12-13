@@ -4546,19 +4546,19 @@ PanelBase {
                       x: root.tableColumnX(gridCell.index)
                       z: root.tablePinned && gridCell.index === 0 ? 2 : 0
                       width: root.tableWidths[gridCell.index] || 0
-                        height: root.tableCellHeight
-                        leftPadding: root.tableCellPad
-                        rightPadding: root.tableCellPad
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: gridCell.modelData.type === "integer" || gridCell.modelData.type === "real" || (gridCell.modelData.type === "null" && root.tableOpen !== null && root.numericColumn(root.tableOpen.columns[gridCell.index])) ? Text.AlignRight : Text.AlignLeft
-                        text: gridCell.modelData.text
-                        color: gridCell.modelData.type === "null" || gridCell.modelData.type === "blob" ? Theme.overlay : Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.italic: gridCell.modelData.type === "null"
-                        elide: Text.ElideRight
-                      }
+                      height: root.tableCellHeight
+                      leftPadding: root.tableCellPad
+                      rightPadding: root.tableCellPad
+                      verticalAlignment: Text.AlignVCenter
+                      horizontalAlignment: gridCell.modelData.type === "integer" || gridCell.modelData.type === "real" || (gridCell.modelData.type === "null" && root.tableOpen !== null && root.numericColumn(root.tableOpen.columns[gridCell.index])) ? Text.AlignRight : Text.AlignLeft
+                      text: gridCell.modelData.text
+                      color: gridCell.modelData.type === "null" || gridCell.modelData.type === "blob" ? Theme.overlay : Theme.text
+                      font.family: Theme.fontFamily
+                      font.pixelSize: Theme.fontSizeSmall
+                      font.italic: gridCell.modelData.type === "null"
+                      elide: Text.ElideRight
                     }
+                  }
 
                   MouseArea {
                     id: gridRowArea
