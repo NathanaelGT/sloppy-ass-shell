@@ -3676,7 +3676,7 @@ PanelBase {
                   id: tableCard
 
                   anchors.fill: parent
-                  anchors.leftMargin: Math.round(2 * Theme.scale)
+                  anchors.leftMargin: previewPane.padding
                   anchors.rightMargin: Math.round(2 * Theme.scale)
                   radius: Theme.rowRadius
                   color: tableHoverArea.containsMouse ? Theme.surface : "transparent"
@@ -3685,7 +3685,7 @@ PanelBase {
                 Text {
                   id: tableName
 
-                  anchors.left: parent.left
+                  anchors.left: tableCard.left
                   anchors.right: tableCount.left
                   anchors.leftMargin: previewPane.padding
                   anchors.rightMargin: Math.round(8 * Theme.scale)
