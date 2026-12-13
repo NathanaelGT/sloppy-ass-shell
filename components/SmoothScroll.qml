@@ -14,6 +14,7 @@ Item {
   property int glideDir: 0
   property real lastWheelMs: 0
   property bool dragActive: false
+  readonly property bool animating: stepAnim.running || glideAnim.running || jumpAnim.running || jumpFracAnim.running || reboundAnim.running
   property int dragIndex: -1
   property real jumpFraction: 0
   property bool jumpArmed: false
@@ -108,7 +109,7 @@ Item {
   }
 
   function animRunning() {
-    return stepAnim.running || glideAnim.running || jumpAnim.running || jumpFracAnim.running || reboundAnim.running
+    return root.animating
   }
 
   function startRebound(pos) {

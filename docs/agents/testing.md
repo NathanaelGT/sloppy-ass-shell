@@ -127,8 +127,11 @@ explorerHome` mirrors `~`, `test explorerBack` mirrors `-` (one step back to
 the directory visited immediately before the current one), and `test
 explorerHidden <true|false>` sets the `.` toggle idempotently (hidden entries
 are shown on every open; the toggle is never saved). None of them move the
-real cursor or focus; real keys rely on the panel's exclusive keyboard focus
-and wheel scrolling has no separate seam.
+real cursor or focus; real keys rely on the panel's exclusive keyboard focus.
+`explorerState` adds `scrolls` with each pane's `contentY`/`maxScroll`/
+`animating` (parent/current/preview plus the text preview) and `active`, the
+driver that received the last wheel, so wheel routing is asserted without
+screenshots; the wheel itself has no synthetic seam.
 
 Search: `test explorerSearch <query>` opens the inline prompt if needed and
 sets the query through the prompt's `TextInput` (the same path as typing;

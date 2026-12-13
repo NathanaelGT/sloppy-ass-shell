@@ -19,6 +19,7 @@ PanelBase {
   forceKeyboard: root.open
   typingActive: root.searchOpen
   popupOpen: root.bookmarkOpen || root.actionOpen
+  scrollDriver: root.activeScroll
 
   readonly property string homeRoot: Quickshell.env("HOME") || ""
   readonly property string startDir: root.homeRoot + "/dev"
@@ -143,6 +144,7 @@ PanelBase {
   property var countCache: ({})
   property var countQueue: []
   property bool countBusy: false
+  property SmoothScroll activeScroll: null
 
   function sortDescending() {
     return (root.sortField === "size" || root.sortField === "mtime") !== root.sortReverse
@@ -804,6 +806,51 @@ PanelBase {
 
   function fileUri(path) {
     return "file://" + path.split("/").map(encodeURIComponent).join("/")
+  }
+
+  function wheelScroll(driver, event) {
+    root.activeScroll = driver
+    driver.wheel(event)
+    event.accepted = true
+  }
+
+  function snapScrollAll() {
+    parentColumn.scrollDriver.snap()
+    currentColumn.scrollDriver.snap()
+    previewColumn.scrollDriver.snap()
+    textPreviewScroll.snap()
+  }
+
+  function scrollStateFor(column) {
+    return {
+      contentY: Math.round(column.contentY),
+      maxScroll: Math.round(column.scrollDriver.maxScroll),
+      animating: column.scrollDriver.animating
+    }
+  }
+
+  function textScrollState() {
+    return {
+      contentY: Math.round(textPreview.contentY),
+      maxScroll: Math.round(textPreviewScroll.maxScroll),
+      animating: textPreviewScroll.animating
+    }
+  }
+
+  function activeScrollName() {
+    if (root.activeScroll === currentColumn.scrollDriver) {
+      return "current"
+    }
+    if (root.activeScroll === parentColumn.scrollDriver) {
+      return "parent"
+    }
+    if (root.activeScroll === previewColumn.scrollDriver) {
+      return "preview"
+    }
+    if (root.activeScroll === textPreviewScroll) {
+      return "text"
+    }
+    return ""
   }
 
   function beginDrag(path) {
@@ -2466,6 +2513,13 @@ PanelBase {
       contentY: Math.round(currentColumn.contentY),
       contentHeight: Math.round(currentColumn.contentHeight),
       viewportHeight: Math.round(currentColumn.height),
+      scrolls: {
+        active: root.activeScrollName(),
+        parent: root.scrollStateFor(parentColumn),
+        current: root.scrollStateFor(currentColumn),
+        preview: root.scrollStateFor(previewColumn),
+        text: root.textScrollState()
+      },
       visible: root.visibleNames()
     }
   }
@@ -2642,11 +2696,14 @@ PanelBase {
   onOpened: {
     root.reset()
     root.openAt(root.startDir)
+    root.activeScroll = currentColumn.scrollDriver
     Bookmarks.refreshExistence()
   }
 
   onOpenChanged: {
     if (!root.open) {
+      root.snapScrollAll()
+      root.activeScroll = null
       root.abandonSorts()
       root.clearDrag()
       root.invalidatePreview()
@@ -3130,6 +3187,7 @@ PanelBase {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
+            interactive: false
 
             TextEdit {
               id: textBody
@@ -3146,6 +3204,20 @@ PanelBase {
               font.pixelSize: Math.round(11 * Theme.scale)
               wrapMode: TextEdit.Wrap
             }
+          }
+
+          SmoothScroll {
+            id: textPreviewScroll
+
+            target: textPreview
+            anchors.fill: textPreview
+          }
+
+          MouseArea {
+            anchors.fill: textPreview
+            acceptedButtons: Qt.NoButton
+            visible: textPreview.visible
+            onWheel: event => root.wheelScroll(textPreviewScroll, event)
           }
 
           Item {
@@ -3461,6 +3533,7 @@ PanelBase {
     property string headerLabel: ""
     property bool busy: false
     property var bookmarkNumber: null
+    property alias scrollDriver: columnScroll
     signal rowClicked(int index)
     signal rowActivated(int index)
 
@@ -3472,11 +3545,20 @@ PanelBase {
     readonly property int visibleCount: Math.min(Math.max(0, count - firstVisible), Math.ceil(view.height / rowHeight) + 4)
     readonly property real contentY: view.contentY
     readonly property real contentHeight: view.contentHeight
+    readonly property var rowStops: {
+      const out = []
+      const h = column.rowHeight
+      for (let i = 0; i < column.count; i++) {
+        out.push(i * h)
+      }
+      return out
+    }
 
     function reveal(index) {
       if (index < 0 || view.height <= 0) {
         return
       }
+      columnScroll.snap()
       const top = index * rowHeight
       if (top < view.contentY) {
         view.contentY = top
@@ -3486,10 +3568,12 @@ PanelBase {
     }
 
     function scrollTo(y) {
+      columnScroll.snap()
       view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, y))
     }
 
     function scrollToEnd() {
+      columnScroll.snap()
       view.contentY = Math.max(0, view.contentHeight - view.height)
     }
 
@@ -3570,6 +3654,8 @@ PanelBase {
       contentHeight: column.count * column.rowHeight
       boundsBehavior: Flickable.StopAtBounds
       flickableDirection: Flickable.VerticalFlick
+      interactive: false
+      clip: true
 
       Repeater {
         model: column.visibleCount
@@ -3681,6 +3767,21 @@ PanelBase {
           }
         }
       }
+    }
+
+    SmoothScroll {
+      id: columnScroll
+
+      target: view
+      snapStops: column.rowStops
+      snapRows: 2
+      anchors.fill: view
+    }
+
+    MouseArea {
+      anchors.fill: view
+      acceptedButtons: Qt.NoButton
+      onWheel: event => root.wheelScroll(columnScroll, event)
     }
 
     Text {

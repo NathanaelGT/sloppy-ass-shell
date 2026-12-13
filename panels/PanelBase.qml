@@ -112,7 +112,7 @@ PanelWindow {
   property bool popupOpen: false
   property bool dragActive: false
   readonly property bool exitCloseActive: open && dismissOnBackdrop && !root.dragActive
-  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
+  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive || root.scrollDriver.animating : false) || (root.typingActive && root.ownerFocused)
 
   color: "transparent"
   visible: requested || closeDelay.running
