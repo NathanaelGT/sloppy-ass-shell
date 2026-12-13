@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import QtQml.WorkerScript
 import "../theme"
 import "../components"
 import "../services"
@@ -74,6 +75,10 @@ PanelBase {
   property real parseStart: 0
   property int buildMs: 0
   property int sortMs: 0
+  property var sortRequests: ({})
+  property int sortSeq: 0
+  property int sortToken: 0
+  property var sortGroup: null
   property var parseJob: null
   property var linkJob: null
   property string parseText: ""
@@ -166,9 +171,8 @@ PanelBase {
     }
   }
 
-  function sortList(list) {
-    const field = root.sortField
-    const desc = root.sortDescending()
+  function sortList(list, field, reverse) {
+    const desc = (field === "size" || field === "mtime") !== reverse
     if (field === "ext" && list.length > 0 && list[0].extRank === undefined) {
       root.rankExtensions(list)
     }
@@ -196,45 +200,261 @@ PanelBase {
     })
   }
 
+  function packFor(holder, field) {
+    if (!holder.pack) {
+      const keys = []
+      const names = []
+      for (let i = 0; i < holder.source.length; i++) {
+        const entry = holder.source[i]
+        keys.push(entry.key)
+        names.push(entry.name)
+      }
+      holder.pack = {
+        keys: keys.join("\n"),
+        names: names.join("\n"),
+        values: {}
+      }
+    }
+    const pack = holder.pack
+    let values = pack.values[field]
+    if (values === undefined) {
+      values = ""
+      if (field === "mtime" || field === "size" || field === "ext") {
+        const list = []
+        for (let i = 0; i < holder.source.length; i++) {
+          const entry = holder.source[i]
+          list.push(field === "mtime" ? entry.mtime : field === "size" ? entry.size : entry.ext)
+        }
+        values = list.join("\n")
+      }
+      pack.values[field] = values
+    }
+    return {
+      count: holder.source.length,
+      keys: pack.keys,
+      names: pack.names,
+      values: values
+    }
+  }
+
+  function requestSort(source, field, reverse, holder, callback) {
+    if (!sortWorker.ready || source.length === 0) {
+      holder.pack = null
+      root.sortList(source, field, reverse)
+      callback(source)
+      return
+    }
+    root.sortSeq += 1
+    const id = root.sortSeq
+    root.sortRequests[id] = {
+      source: source,
+      callback: callback
+    }
+    sortWorker.sendMessage({
+      id: id,
+      field: field,
+      reverse: reverse,
+      entries: root.packFor(holder, field)
+    })
+  }
+
+  function finishSortReply(message) {
+    const request = root.sortRequests[message.id]
+    if (!request) {
+      return
+    }
+    delete root.sortRequests[message.id]
+    const source = request.source
+    const count = source.length
+    const width = message.width
+    const order = message.order
+    const sorted = new Array(count)
+    for (let i = 0; i < count; i++) {
+      let value = 0
+      const base = i * width
+      for (let d = 0; d < width; d++) {
+        value = value * 10 + (order.charCodeAt(base + d) - 48)
+      }
+      sorted[i] = source[value]
+    }
+    request.callback(sorted)
+  }
+
+  function abandonSorts() {
+    root.sortToken += 1
+    root.sortGroup = null
+  }
+
+  function slotListing(slot) {
+    if (slot === "current") {
+      return root.cache[root.currentPath] || null
+    }
+    if (slot === "parent") {
+      const path = root.parentOf(root.currentPath)
+      return path === root.currentPath ? null : root.cache[path] || null
+    }
+    return root.previewPath.length > 0 ? root.cache[root.previewPath] || null : null
+  }
+
+  function deliveryTarget(role, path) {
+    if (!root.open) {
+      return false
+    }
+    if (role === "current") {
+      return path === root.currentPath
+    }
+    if (role === "parent") {
+      return path === root.parentOf(root.currentPath)
+    }
+    return path === root.previewPath
+  }
+
+  function applyListing(role, listing) {
+    if (role === "current") {
+      root.applyCurrent(listing)
+    } else if (role === "parent") {
+      root.parentAll = listing.entries
+      root.parentEntries = root.filterEntries(listing.entries)
+      root.loadingParent = false
+      root.slowParent = false
+      parentSlowTimer.stop()
+      parentColumn.reveal(root.parentIndex())
+    } else if (role === "preview") {
+      root.previewAll = listing.entries
+      root.previewEntries = root.filterEntries(listing.entries)
+      root.loadingPreview = false
+      root.slowPreview = false
+      previewSlowTimer.stop()
+      if (listing.denied) {
+        root.previewError = "Permission denied"
+        root.previewReason = "permission-denied"
+      }
+    }
+  }
+
+  function sortForDelivery(role, path, listing) {
+    if (!listing) {
+      return
+    }
+    const field = root.sortField
+    const reverse = root.sortReverse
+    if (listing.field === field && listing.reverse === reverse) {
+      root.applyListing(role, listing)
+      return
+    }
+    if (!listing.source) {
+      listing.source = listing.entries
+    }
+    root.requestSort(listing.source, field, reverse, listing, sorted => {
+      listing.entries = sorted
+      listing.field = field
+      listing.reverse = reverse
+      if (field !== root.sortField || reverse !== root.sortReverse) {
+        root.sortForDelivery(role, path, listing)
+        return
+      }
+      if (!root.deliveryTarget(role, path)) {
+        return
+      }
+      root.applyListing(role, listing)
+    })
+  }
+
   function applySort() {
+    root.sortToken += 1
+    const token = root.sortToken
     const entry = root.selectedEntry()
     const selectedName = entry ? entry.name : ""
-    const currentListing = root.cache[root.currentPath]
+    const currentListing = root.cache[root.currentPath] || null
     if (currentListing) {
       root.currentAll = currentListing.entries
     }
     const parentPath = root.parentOf(root.currentPath)
-    const parentListing = parentPath === root.currentPath ? null : root.cache[parentPath]
+    const parentListing = parentPath === root.currentPath ? null : root.cache[parentPath] || null
     if (parentListing) {
       root.parentAll = parentListing.entries
     }
-    const previewListing = root.previewPath.length > 0 ? root.cache[root.previewPath] : null
+    const previewListing = root.previewPath.length > 0 ? root.cache[root.previewPath] || null : null
     if (previewListing) {
       root.previewAll = previewListing.entries
     }
-    const lists = []
-    const add = list => {
-      if (list && lists.indexOf(list) < 0) {
-        lists.push(list)
+    const group = {
+      token: token,
+      selectedName: selectedName,
+      field: root.sortField,
+      reverse: root.sortReverse,
+      pending: 0,
+      results: {},
+      listings: {}
+    }
+    root.sortGroup = group
+    const jobs = []
+    const add = (slot, listing) => {
+      if (!listing) {
+        return
       }
+      group.listings[slot] = listing
+      for (let i = 0; i < jobs.length; i++) {
+        if (jobs[i].listing === listing) {
+          jobs[i].slots.push(slot)
+          return
+        }
+      }
+      jobs.push({
+        listing: listing,
+        slots: [slot]
+      })
     }
-    add(root.currentAll)
-    add(root.parentAll)
-    add(root.previewAll)
-    for (let i = 0; i < lists.length; i++) {
-      root.sortList(lists[i])
+    add("current", currentListing)
+    add("parent", parentListing)
+    add("preview", previewListing)
+    group.pending = jobs.length
+    if (jobs.length === 0) {
+      root.finishSortGroup(token)
+      return
     }
-    if (currentListing) {
-      currentListing.field = root.sortField
-      currentListing.reverse = root.sortReverse
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i]
+      if (!job.listing.source) {
+        job.listing.source = job.listing.entries
+      }
+      root.requestSort(job.listing.source, group.field, group.reverse, job.listing, sorted => root.finishSortJob(token, job, sorted))
     }
-    if (parentListing) {
-      parentListing.field = root.sortField
-      parentListing.reverse = root.sortReverse
+  }
+
+  function finishSortJob(token, job, sorted) {
+    const group = root.sortGroup
+    if (!group || group.token !== token) {
+      return
     }
-    if (previewListing) {
-      previewListing.field = root.sortField
-      previewListing.reverse = root.sortReverse
+    job.listing.entries = sorted
+    job.listing.field = group.field
+    job.listing.reverse = group.reverse
+    for (let i = 0; i < job.slots.length; i++) {
+      group.results[job.slots[i]] = sorted
+    }
+    group.pending -= 1
+    if (group.pending === 0) {
+      root.finishSortGroup(token)
+    }
+  }
+
+  function finishSortGroup(token) {
+    const group = root.sortGroup
+    if (!group || group.token !== token) {
+      return
+    }
+    root.sortGroup = null
+    let currentApplied = false
+    if (group.results.current !== undefined && root.slotListing("current") === group.listings.current) {
+      root.currentAll = group.results.current
+      currentApplied = true
+    }
+    if (group.results.parent !== undefined && root.slotListing("parent") === group.listings.parent) {
+      root.parentAll = group.results.parent
+    }
+    if (group.results.preview !== undefined && root.slotListing("preview") === group.listings.preview) {
+      root.previewAll = group.results.preview
     }
     root.currentAll = root.currentAll.slice(0)
     root.parentAll = root.parentAll.slice(0)
@@ -242,8 +462,8 @@ PanelBase {
     root.currentEntries = root.filterEntries(root.currentAll)
     root.parentEntries = root.filterEntries(root.parentAll)
     root.previewEntries = root.filterEntries(root.previewAll)
-    if (selectedName.length > 0) {
-      const found = root.entryIndex(root.currentEntries, selectedName)
+    if (currentApplied && group.selectedName.length > 0) {
+      const found = root.entryIndex(root.currentEntries, group.selectedName)
       if (found >= 0) {
         root.selected = found
       }
@@ -251,23 +471,13 @@ PanelBase {
     currentColumn.reveal(root.selected)
     parentColumn.reveal(root.parentIndex())
     root.refreshSearch()
-    const currentName = root.selectedEntry() ? root.selectedEntry().name : ""
-    if (currentName !== selectedName) {
-      root.schedulePreview()
+    if (currentApplied) {
+      const currentName = root.selectedEntry() ? root.selectedEntry().name : ""
+      if (currentName !== group.selectedName) {
+        root.schedulePreview()
+      }
     }
     root.requestVisibleCounts()
-  }
-
-  function sortedListing(listing) {
-    if (!listing) {
-      return listing
-    }
-    if (listing.field !== root.sortField || listing.reverse !== root.sortReverse) {
-      root.sortList(listing.entries)
-      listing.field = root.sortField
-      listing.reverse = root.sortReverse
-    }
-    return listing
   }
 
   function sortKey(name, isDir) {
@@ -355,19 +565,26 @@ PanelBase {
       return
     }
     root.buildMs = Date.now() - root.parseStart
-    const sortStart = Date.now()
-    root.sortList(entries)
-    root.sortMs = Date.now() - sortStart
     const job = root.parseJob
     const denied = root.parseDenied
     const ms = root.parseReadMs
+    const field = root.sortField
+    const reverse = root.sortReverse
     root.parseText = ""
     root.parseJob = null
     root.parseEntries = []
-    root.finishParse(job, entries, denied, ms)
+    const holder = {
+      source: entries,
+      pack: null
+    }
+    const sortStart = Date.now()
+    root.requestSort(entries, field, reverse, holder, sorted => {
+      root.sortMs = Date.now() - sortStart
+      root.finishParse(job, sorted, denied, ms, field, reverse, holder)
+    })
   }
 
-  function finishParse(job, entries, denied, ms) {
+  function finishParse(job, entries, denied, ms, field, reverse, holder) {
     const paths = []
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
@@ -376,7 +593,7 @@ PanelBase {
       }
     }
     if (paths.length === 0) {
-      root.finishRead(job, entries, denied, ms)
+      root.finishRead(job, entries, denied, ms, field, reverse, holder)
       return
     }
     root.linkJob = {
@@ -384,6 +601,9 @@ PanelBase {
       entries: entries,
       denied: denied,
       ms: ms,
+      field: field,
+      reverse: reverse,
+      holder: holder,
       paths: paths,
       pos: 0
     }
@@ -397,7 +617,7 @@ PanelBase {
     }
     if (pending.pos >= pending.paths.length) {
       root.linkJob = null
-      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms)
+      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms, pending.field, pending.reverse, pending.holder)
       return
     }
     const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
@@ -626,6 +846,7 @@ PanelBase {
   }
 
   function reset() {
+    root.abandonSorts()
     root.cache = ({})
     root.readQueue = []
     root.currentEntries = []
@@ -700,7 +921,7 @@ PanelBase {
     root.pendingSelectName = selectName
     const hit = root.cache[root.currentPath]
     if (hit) {
-      root.applyCurrent(root.sortedListing(hit))
+      root.deliver("current", root.currentPath, hit)
       return
     }
     root.loadingCurrent = true
@@ -778,13 +999,7 @@ PanelBase {
     }
     const hit = root.cache[path]
     if (hit) {
-      const listing = root.sortedListing(hit)
-      root.parentAll = listing.entries
-      root.parentEntries = root.filterEntries(listing.entries)
-      root.loadingParent = false
-      root.slowParent = false
-      parentSlowTimer.stop()
-      parentColumn.reveal(root.parentIndex())
+      root.deliver("parent", path, hit)
       return
     }
     root.loadingParent = true
@@ -905,14 +1120,9 @@ PanelBase {
   function loadPreviewDir(path) {
     const hit = root.cache[path]
     if (hit) {
-      const listing = root.sortedListing(hit)
-      root.previewAll = listing.entries
-      root.previewEntries = root.filterEntries(listing.entries)
-      root.previewError = listing.denied ? "Permission denied" : ""
-      root.previewReason = listing.denied ? "permission-denied" : ""
-      root.loadingPreview = false
-      root.slowPreview = false
-      previewSlowTimer.stop()
+      root.previewError = hit.denied ? "Permission denied" : ""
+      root.previewReason = hit.denied ? "permission-denied" : ""
+      root.deliver("preview", path, hit)
       return
     }
     root.previewEntries = []
@@ -1792,37 +2002,13 @@ PanelBase {
   }
 
   function deliver(role, path, listing) {
-    listing = root.sortedListing(listing)
-    if (role === "current") {
-      if (path !== root.currentPath) {
-        return
-      }
-      root.applyCurrent(listing)
-    } else if (role === "parent") {
-      if (path === root.parentOf(root.currentPath)) {
-        root.parentAll = listing.entries
-        root.parentEntries = root.filterEntries(listing.entries)
-        root.loadingParent = false
-        root.slowParent = false
-        parentSlowTimer.stop()
-        parentColumn.reveal(root.parentIndex())
-      }
-    } else if (role === "preview") {
-      if (path === root.previewPath) {
-        root.previewAll = listing.entries
-        root.previewEntries = root.filterEntries(listing.entries)
-        root.loadingPreview = false
-        root.slowPreview = false
-        previewSlowTimer.stop()
-        if (listing.denied) {
-          root.previewError = "Permission denied"
-          root.previewReason = "permission-denied"
-        }
-      }
+    if (!root.deliveryTarget(role, path)) {
+      return
     }
+    root.sortForDelivery(role, path, listing)
   }
 
-  function finishRead(job, entries, denied, ms) {
+  function finishRead(job, entries, denied, ms, field, reverse, holder) {
     root.readBusy = false
     readProc.job = null
     if (!job) {
@@ -1832,8 +2018,10 @@ PanelBase {
     const listing = {
       entries: entries,
       denied: denied,
-      field: root.sortField,
-      reverse: root.sortReverse
+      field: field,
+      reverse: reverse,
+      source: holder ? holder.source : entries,
+      pack: holder ? holder.pack : null
     }
     root.cache[job.path] = listing
     root.lastReadMs = ms
@@ -2459,6 +2647,7 @@ PanelBase {
 
   onOpenChanged: {
     if (!root.open) {
+      root.abandonSorts()
       root.clearDrag()
       root.invalidatePreview()
       root.stopImageConvert()
@@ -2484,6 +2673,13 @@ PanelBase {
     if (root.handleKey(event.text, ctrl, event.key)) {
       event.accepted = true
     }
+  }
+
+  WorkerScript {
+    id: sortWorker
+
+    source: "ExplorerSortWorker.js"
+    onMessage: message => root.finishSortReply(message)
   }
 
   Timer {
