@@ -46,9 +46,20 @@ cancelled when the cursor moves; MIME and text jobs run in parallel, and MIME
 for well-known extensions is answered without spawning a process (other text
 files are recognised by `grep -I`). While the cursor moves faster than one row
 per 220 ms the reach becomes 14 rows ahead and 1 behind, re-planned every
-40 ms. PDFs are previewed as an image of their first page only (`pdftoppm`
-piped through `base64`, up to 200 MiB), cached in memory as a data URL and
-preloaded like any other file. Text previews read only the lines the pane
+40 ms. Every row visible in the current column is preloaded too (re-planned
+when the wheel scrolls it), a row hovered for 80 ms goes first (a hovered
+preview-column row is preloaded on its own), and a click loads its preview
+at once instead of after the 120 ms move debounce. When the landing row is a
+directory over 5,000 entries its first rows are preloaded; first-row results
+are kept per path (with their sort direction and hidden flag) and purged
+with the probes, which navigation keeps for the new directory and its
+children. PDFs and videos (mp4, m4v, mkv, webm, mov, avi) are previewed as a
+WebP thumbnail fitted to the pane in device pixels (`services/explorer-thumb.sh`):
+a PDF's first page through `pdftoppm`, a video's embedded cover when it has
+one, otherwise ffmpeg's `thumbnail` pick from 24 frames at 10 % of its length.
+The files live in `/tmp/quickshell/explorer-thumbs-<pid>-<stamp>/` (tmpfs), are
+deleted when their cache record is evicted, and folders left by dead shells are
+removed on start; they are preloaded like any other file. Text previews read only the lines the pane
 shows plus four (`head` piped through `bat`, each line cut at 400 characters,
 no wrapping), and the pane's height is a whole number of lines; scrolling
 within four lines of the end loads 100 more, re-highlighting from the top so
@@ -56,12 +67,17 @@ syntax state stays correct.
 
 A directory over 20,000 entries is not read in full for the preview column.
 Under the name sort, a directory probed over 5,000 entries first gets a
-first-rows pass: one `find` of names and types, the same sort key computed in
-`gawk`, `sort`, `head` for two viewports, then a `find` stat of only those
-rows. It shows the opening screen in about 0.4 s for 100,000 entries, in the
-order the full listing will have, which then replaces it without moving the
-cursor off its name; for the preview of an over-20,000 directory it is all
-that is read. Other sorts still wait for the full read, and over 20,000 show
+first-rows pass (`services/explorer-head.sh`): one `find` of names and types,
+a 24-character prefix of the sort key in byte-locale `gawk`, `sort`, the
+rows that can reach the top two viewports (prefix ties and every non-ASCII
+name included), their full key in UTF-8 `gawk`, `sort`, `head`, then a `find`
+stat of only those rows. A prefix cannot reorder keys, so the result equals
+the full sort; computing every full key took 2.4 s on the 170,000 hash names
+of `/nix/store/.links`, the prefix pass 0.7 s (0.3 s for 100,000 plain
+names). It shows the opening screen in the order the full listing will
+have, which then replaces it without moving the cursor off its name; for the
+preview of an over-20,000 directory it is all that is read. Entering a
+directory whose preview shows such first rows reuses them at once. Other sorts still wait for the full read, and over 20,000 show
 a notice until entered. Read results reach the panel by a direct call instead
 of a signal, whose `var` conversion of 100,000 entries cost 0.6 s. The read queue is released when a
 read finishes, not when its sort does, and sort blobs are chunked below Qt's

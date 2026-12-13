@@ -8,7 +8,7 @@ input-injection fallback — live in `AGENTS.md`.
 
 - Capture with the driver, not full `grim`: `test panelRect <name>` /
   `test barRect` return screen-absolute geometry; `test shotPanel` /
-  `test shotBar` write a tight crop to `/tmp/opencode/test-shot-N.png` —
+  `test shotBar` write a tight crop to `/tmp/quickshell/test-shot-N.png` —
   poll `test shotPoll` until `done:true` (one `Process`, no blind sleep).
 - Snapshot `audio-aliases.json` AND `audio-pins.json` before
   `commit`/`pinDevice`/`pinApp` tests; restore aliases by re-committing the
@@ -77,8 +77,8 @@ virtualized visible-row slice. The directory engine behind these seams — the r
 queue, chunked parse, `/etc/passwd` + `/etc/group` + `/proc/self/status` maps, the
 bounded `stat -L` link pass and the visible-count queue — is
 `services/ExplorerDir.qml`; the panel keeps its cache, sort and staleness policy.
-The preview engine (MIME probing, `bat` text, the `magick` WebP→PNG fallback and
-its temp file) is `services/ExplorerPreview.qml`.
+The preview engine (MIME probing, `bat` text, PDF/video WebP thumbnails, the
+`magick` PNG fallback and its temp file) is `services/ExplorerPreview.qml`.
 Symlinks are followed for classification
 (`find -H` on the starting point, `%Y` for each child's target type), so a
 symlink to a directory counts as a directory; `explorerState` reports the
@@ -122,9 +122,9 @@ belongs to), `previewMime`, `previewLineCount`, `previewError` and
 requested so far), `textVisibleLines`, `textLineHeight`, `textBodyHeight` and
 `textContentY`; there is no scroll seam, so drive lazy loading with a `dotool`
 `mouseto` then `wheel` in one session (a wheel before any pointer motion is
-dropped). An image Qt cannot decode (webp in this build) is
+dropped). An image Qt cannot decode is
 converted once with `magick` into
-`/tmp/opencode/explorer-preview-<pid>-<screen>.png` and re-loaded: poll
+`/tmp/quickshell/explorer-preview-<pid>-<screen>.png` and re-loaded: poll
 `previewImageState` through `converting` to `ready` and assert
 `previewImageSource:"converted"` (native decodes report `native`). A failed
 conversion ends in the metadata view with `previewImageState:"error"`,
@@ -235,11 +235,15 @@ Preloads settle ~150 ms after the cursor stops, so sleep ~1.5 s before reading
 watches (`touch`, append, `mv`, `rm` in a temp directory), then ~2 s for the
 250 ms settle plus re-read; `ps` should show exactly one `inotifywait -m` while
 open and none after close. Directories over 20,000 items are not watched; under the name sort their
-preview shows only the first rows (a sorted `find | gawk | sort | head` pass,
-no full read), under other sorts `previewReason: large-directory` instead
+preview shows only the first rows (`services/explorer-head.sh`, no full
+read), under other sorts `previewReason: large-directory` instead
 (`/nix/store/.links`). Entering a directory probed over 5,000 items under the
 name sort shows those first rows (`count` = two viewports, `loading:true`)
-before the full listing replaces them with the cursor kept on the same name.
+before the full listing replaces them with the cursor kept on the same name. `explorerCacheState`
+lists `heads` (paths with first rows kept). Mouse: a click in the parent
+column jumps there, a click in the preview column enters it on that row, the
+back/forward buttons are `h`/`l`; `dotool` has no side buttons, so press them
+through a `python3-evdev` `UInput` (`BTN_SIDE`/`BTN_EXTRA`) after a 1 px motion.
 Row icons come from the vendored theme under `assets/material-icons/`
 (regenerate with `tools/material-icons/vendor.py`); judge them with a `grim`
 crop, `explorerState` does not report them.

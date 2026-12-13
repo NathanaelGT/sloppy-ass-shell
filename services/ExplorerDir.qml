@@ -101,10 +101,7 @@ Singleton {
   }
 
   function headCommand(job) {
-    const keyScript = "BEGIN { FS = OFS = \"\\t\" } { name = $2; if (hidden == \"0\" && substr(name, 1, 1) == \".\") { next } k = tolower(name); s = \"\"; while (match(k, /[0-9]+/)) { n = substr(k, RSTART, RLENGTH); sub(/^0+/, \"\", n); if (n == \"\") { n = \"0\" } if (length(n) < 12) { n = substr(\"000000000000\", 1, 12 - length(n)) n } s = s substr(k, 1, RSTART - 1) n; k = substr(k, RSTART + RLENGTH) } print ($1 == \"d\" ? \"0\" : \"1\"), s k, name }"
-    const statScript = "exec find -P \"$@\" -maxdepth 0 -printf '%y\\t%Y\\t%l\\t%s\\t%T@\\t%m\\t%U\\t%G\\t%f\\n'"
-    const script = "find -H \"$1\" -mindepth 1 -maxdepth 1 -printf '%Y\\t%f\\n' 2>/dev/null | LC_ALL=C.UTF-8 gawk -v hidden=\"$3\" \"$4\" | LC_ALL=C sort -t \"$(printf '\\t')\" -k1,1 -k2,2$5 -k3,3 | head -n \"$2\" | cut -f3 | sed 's|^|./|' | (cd \"$1\" && xargs -r -d '\\n' sh -c \"$6\" sh)"
-    return ["sh", "-c", script, "sh", job.path, String(job.count), job.hidden ? "1" : "0", keyScript, job.reverse ? "r" : "", statScript]
+    return [Quickshell.shellDir + "/services/explorer-head.sh", job.path, String(job.count), job.hidden ? "1" : "0", job.reverse ? "r" : ""]
   }
 
   function pumpHead() {
@@ -134,7 +131,7 @@ Singleton {
       }
       pos = end + 1
     }
-    job.owner.receiveHead(job.role, job.path, entries)
+    job.owner.receiveHead(job.role, job.path, entries, job.reverse, job.hidden)
     root.pumpHead()
   }
 

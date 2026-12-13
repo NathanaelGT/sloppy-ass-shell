@@ -8,10 +8,13 @@ Singleton {
 
   signal mimeReady(var token, string path, int code, string text)
   signal textReady(var token, string path, int code, string text, int lines)
-  signal pdfReady(var token, string path, int code, string text)
+  signal thumbReady(var token, string path, int code, string file)
   signal convertReady(var token, string path, string tempPath, bool ok)
 
   readonly property int lineChars: 400
+  readonly property string thumbDir: "/tmp/quickshell/explorer-thumbs-" + Quickshell.processId + "-" + Date.now()
+  readonly property string thumbScript: Quickshell.shellDir + "/services/explorer-thumb.sh"
+  property int thumbSeq: 0
 
   property var jobQueue: []
   property var pendingConvert: null
@@ -46,7 +49,13 @@ Singleton {
       gif: "image/gif",
       webp: "image/webp",
       svg: "image/svg+xml",
-      pdf: "application/pdf"
+      pdf: "application/pdf",
+      mp4: "video/mp4",
+      m4v: "video/mp4",
+      mkv: "video/x-matroska",
+      webm: "video/webm",
+      mov: "video/quicktime",
+      avi: "video/x-msvideo"
     })
 
   function knownMime(path) {
@@ -72,14 +81,24 @@ Singleton {
   }
 
   function requestText(path, token, preload, lines) {
-    root.enqueue("text", path, token, preload === true, lines)
+    root.enqueue("text", path, token, preload === true, {
+      lines: lines
+    })
   }
 
-  function requestPdf(path, token, preload) {
-    root.enqueue("pdf", path, token, preload === true)
+  function requestThumb(source, path, token, preload, width, height) {
+    root.enqueue("thumb", path, token, preload === true, {
+      source: source,
+      width: width,
+      height: height
+    })
   }
 
-  function enqueue(kind, path, token, preload, lines) {
+  function discardThumb(file) {
+    Quickshell.execDetached(["rm", "-f", "--", file])
+  }
+
+  function enqueue(kind, path, token, preload, options) {
     if (!preload) {
       root.jobQueue = root.jobQueue.filter(job => job.preload)
     }
@@ -88,7 +107,7 @@ Singleton {
       path: path,
       token: token,
       preload: preload,
-      lines: lines || 0
+      options: options || {}
     })
     root.pumpJob()
   }
@@ -104,7 +123,7 @@ Singleton {
   function pumpJob() {
     root.startJob("mime", mimeProc)
     root.startJob("text", textProc)
-    root.startJob("pdf", pdfProc)
+    root.startJob("thumb", thumbProc)
   }
 
   function startJob(kind, proc) {
@@ -138,10 +157,12 @@ Singleton {
     proc.job = job
     if (kind === "mime") {
       proc.command = root.mimeCommand(job.path)
-    } else if (kind === "pdf") {
-      proc.command = ["sh", "-c", "pdftoppm -png -f 1 -l 1 -singlefile -scale-to 1024 \"$1\" | base64 -w0", "sh", job.path]
+    } else if (kind === "thumb") {
+      root.thumbSeq += 1
+      job.file = root.thumbDir + "/" + root.thumbSeq + ".webp"
+      proc.command = [root.thumbScript, job.options.source, job.path, job.file, String(job.options.width), String(job.options.height)]
     } else {
-      proc.command = root.textCommand(job.path, job.lines)
+      proc.command = root.textCommand(job.path, job.options.lines)
     }
     proc.running = true
   }
@@ -159,22 +180,25 @@ Singleton {
     const job = textProc.job
     textProc.job = null
     if (job) {
-      root.textReady(job.token, job.path, code, text, job.lines)
+      root.textReady(job.token, job.path, code, text, job.options.lines)
     }
     root.pumpJob()
   }
 
-  function finishPdf(code, text) {
-    const job = pdfProc.job
-    pdfProc.job = null
+  function finishThumb(code) {
+    const job = thumbProc.job
+    thumbProc.job = null
     if (job) {
-      root.pdfReady(job.token, job.path, code, text)
+      if (code !== 0) {
+        root.discardThumb(job.file)
+      }
+      root.thumbReady(job.token, job.path, code, code === 0 ? job.file : "")
     }
     root.pumpJob()
   }
 
   function tempPathFor(screenId) {
-    return "/tmp/opencode/explorer-preview-" + Quickshell.processId + "-" + (screenId.length > 0 ? screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
+    return "/tmp/quickshell/explorer-preview-" + Quickshell.processId + "-" + (screenId.length > 0 ? screenId.replace(/[^A-Za-z0-9_-]/g, "_") : "panel") + ".png"
   }
 
   function convert(path, token, screenId) {
@@ -200,7 +224,7 @@ Singleton {
       return
     }
     convertProc.job = job
-    convertProc.command = ["magick", job.path + "[0]", "-thumbnail", "1024x1024>", "png:" + job.tempPath]
+    convertProc.command = ["sh", "-c", "mkdir -p \"${2%/*}\" && exec magick \"$1[0]\" -thumbnail '1024x1024>' \"png:$2\"", "sh", job.path, job.tempPath]
     root.tempPath = job.tempPath
     root.tempActive = true
     convertProc.running = true
@@ -236,6 +260,8 @@ Singleton {
     Quickshell.execDetached(["rm", "-f", "--", root.tempPath])
     root.tempActive = false
   }
+
+  Component.onCompleted: Quickshell.execDetached(["sh", "-c", "for dir in /tmp/quickshell/explorer-thumbs-*; do base=${dir##*/explorer-thumbs-}; pid=${base%%-*}; if [ \"$dir\" != \"$2\" ] && { [ \"$pid\" = \"$1\" ] || [ ! -d \"/proc/$pid\" ]; }; then rm -rf -- \"$dir\"; fi; done", "sh", String(Quickshell.processId), root.thumbDir])
 
   Timer {
     id: tempCleanTimer
@@ -283,20 +309,18 @@ Singleton {
   }
 
   Process {
-    id: pdfProc
+    id: thumbProc
 
     property var job: null
 
     running: false
     stdout: StdioCollector {
-      id: pdfOut
-
       waitForEnd: true
     }
     stderr: StdioCollector {
       waitForEnd: true
     }
-    onExited: code => root.finishPdf(code, pdfOut.text)
+    onExited: code => root.finishThumb(code)
   }
 
   Process {

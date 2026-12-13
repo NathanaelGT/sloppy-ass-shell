@@ -3,6 +3,8 @@ import QtQuick
 QtObject {
   id: root
 
+  signal dropped(var record)
+
   readonly property int capacity: 64
 
   property var records: new Map()
@@ -22,10 +24,18 @@ QtObject {
     return entry.contentSize === undefined ? entry.size : entry.contentSize
   }
 
+  function drop(path) {
+    const record = root.records.get(path)
+    if (record) {
+      root.records.delete(path)
+      root.dropped(record)
+    }
+  }
+
   function get(path, entry) {
     const record = root.records.get(path)
     if (!record || record.mtime !== root.contentMtime(entry) || record.size !== root.contentSize(entry)) {
-      root.records.delete(path)
+      root.drop(path)
       root.misses += 1
       return null
     }
@@ -43,10 +53,10 @@ QtObject {
   function put(path, entry, record) {
     record.mtime = root.contentMtime(entry)
     record.size = root.contentSize(entry)
-    root.records.delete(path)
+    root.drop(path)
     root.records.set(path, record)
     while (root.records.size > root.capacity) {
-      root.records.delete(root.records.keys().next().value)
+      root.drop(root.records.keys().next().value)
     }
   }
 
@@ -58,11 +68,12 @@ QtObject {
       }
     })
     for (let i = 0; i < stale.length; i++) {
-      root.records.delete(stale[i])
+      root.drop(stale[i])
     }
   }
 
   function clear() {
+    root.records.forEach(record => root.dropped(record))
     root.records.clear()
   }
 

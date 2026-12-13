@@ -179,6 +179,8 @@ PanelBase {
   readonly property int largeDirItems: 20000
   readonly property int headDirItems: 5000
   property string partialCurrent: ""
+  property var headCache: ({})
+  property var hoverTarget: null
   property SmoothScroll activeScroll: null
 
   function sortDescending() {
@@ -456,8 +458,19 @@ PanelBase {
     root.cache = ({})
     root.readStamps = ({})
     root.probeCache = ({})
+    root.headCache = ({})
     previewCache.clear()
     root.updateWatch()
+  }
+
+  function keepNear(map, path) {
+    const kept = {}
+    for (const key in map) {
+      if (key === path || root.parentOf(key) === path) {
+        kept[key] = map[key]
+      }
+    }
+    return kept
   }
 
   function purgeCaches(path) {
@@ -468,11 +481,8 @@ PanelBase {
       }
     }
     previewCache.purgeExcept(path)
-    const probes = {}
-    if (root.probeCache[path] !== undefined) {
-      probes[path] = root.probeCache[path]
-    }
-    root.probeCache = probes
+    root.probeCache = root.keepNear(root.probeCache, path)
+    root.headCache = root.keepNear(root.headCache, path)
     root.readStamps = ({})
   }
 
@@ -870,6 +880,7 @@ PanelBase {
     root.flashText = ""
     root.countCache = ({})
     root.probeCache = ({})
+    root.headCache = ({})
     ExplorerDir.clearCountQueue()
     ExplorerDir.clearProbeQueue()
     root.clearSearch()
@@ -898,6 +909,7 @@ PanelBase {
     if (path === root.currentPath) {
       return
     }
+    const seed = root.previewPath === path ? root.previewAll : []
     root.cancelReads()
     root.purgeCaches(path)
     root.refreshIndex = -1
@@ -916,11 +928,11 @@ PanelBase {
     root.pendingPrefix = ""
     ExplorerDir.clearCountQueue()
     root.updateWatch()
-    root.loadCurrent(selectName)
+    root.loadCurrent(selectName, seed)
     root.loadParent()
   }
 
-  function loadCurrent(selectName) {
+  function loadCurrent(selectName, seed) {
     root.pendingSelectName = selectName
     const hit = root.validListing(root.currentPath)
     if (hit) {
@@ -930,7 +942,9 @@ PanelBase {
     root.loadingCurrent = true
     root.slowRead = false
     slowTimer.restart()
-    if (root.wantsHead(root.currentPath)) {
+    if (seed && seed.length > 0) {
+      root.receiveHead("current", root.currentPath, seed, root.sortReverse, root.showHidden)
+    } else if (root.wantsHead(root.currentPath)) {
       root.requestHead(root.currentPath, "current", currentColumn)
     }
     root.enqueueRead(root.currentPath, "current")
@@ -944,8 +958,20 @@ PanelBase {
     ExplorerDir.requestHead(path, role, root, column.viewportRows * 2, root.sortReverse, root.showHidden)
   }
 
-  function receiveHead(role, path, entries) {
-    if (!root.deliveryTarget(role, path)) {
+  function validHead(path) {
+    const record = root.headCache[path]
+    return record && root.sortField === "name" && record.reverse === root.sortReverse && record.hidden === root.showHidden ? record.entries : null
+  }
+
+  function receiveHead(role, path, entries, reverse, hidden) {
+    if (role !== "current") {
+      root.headCache[path] = {
+        entries: entries,
+        reverse: reverse,
+        hidden: hidden
+      }
+    }
+    if (role === "preload" || !root.deliveryTarget(role, path)) {
       return
     }
     if (role === "current") {
@@ -966,6 +992,7 @@ PanelBase {
       }
       root.previewAll = entries
       root.previewEntries = root.filterEntries(entries)
+      preloadTimer.restart()
       if (root.probeCache[path] > root.largeDirItems) {
         root.loadingPreview = false
         root.slowPreview = false
@@ -1115,7 +1142,7 @@ PanelBase {
         root.markPreviewDenied()
         return
       }
-      if (root.validListing(path)) {
+      if (root.validListing(path) || root.validHead(path)) {
         root.loadPreview()
         return
       }
@@ -1144,8 +1171,8 @@ PanelBase {
       root.loadMoreText()
     } else if (record.kind === "image") {
       root.showNativeImage(path)
-    } else if (record.kind === "pdf") {
-      root.showPdfPage(record.data)
+    } else if (record.kind === "thumb") {
+      root.showThumb(record.file)
     } else {
       root.previewKind = "meta"
       root.previewError = record.error
@@ -1242,6 +1269,15 @@ PanelBase {
     root.previewEntries = []
     root.previewAll = []
     const probed = root.probeCache[path]
+    const head = root.validHead(path)
+    if (head) {
+      root.loadingPreview = true
+      root.receiveHead("preview", path, head, root.sortReverse, root.showHidden)
+      if (probed > root.largeDirItems) {
+        root.updateWatch()
+        return
+      }
+    }
     if (probed === undefined) {
       root.loadingPreview = true
       root.slowPreview = false
@@ -1262,7 +1298,7 @@ PanelBase {
     root.slowPreview = false
     previewSlowTimer.restart()
     root.updateWatch()
-    if (root.wantsHead(path)) {
+    if (!head && root.wantsHead(path)) {
       root.requestHead(path, "preview", previewColumn)
     }
     if (probed <= root.largeDirItems) {
@@ -1299,21 +1335,90 @@ PanelBase {
     const images = []
     if (root.open && root.selected >= 0) {
       root.preloadLanding(images)
+      const indexes = []
       const deltas = root.preloadOrder()
       for (let i = 0; i < deltas.length; i++) {
-        const entry = root.currentEntries[root.selected + deltas[i]]
-        if (!entry || entry.broken || !root.isEntryReadable(entry)) {
-          continue
+        indexes.push(root.selected + deltas[i])
+      }
+      for (let i = currentColumn.firstVisible; i < currentColumn.firstVisible + currentColumn.visibleCount; i++) {
+        if (indexes.indexOf(i) < 0 && i !== root.selected) {
+          indexes.push(i)
         }
-        const path = root.childPath(root.currentPath, entry.name)
-        if (entry.isDir) {
-          root.preloadDir(path, entry)
-        } else {
-          root.preloadFile(path, entry, images)
-        }
+      }
+      if (root.hoverTarget && root.hoverTarget.dir === root.currentPath) {
+        indexes.unshift(root.entryIndex(root.currentEntries, root.hoverTarget.entry.name))
+      }
+      for (let i = 0; i < indexes.length; i++) {
+        root.preloadRow(root.currentPath, root.currentEntries[indexes[i]], images)
       }
     }
     root.preloadImages = images
+  }
+
+  function preloadRow(dir, entry, images) {
+    if (!entry || entry.broken || !root.isEntryReadable(entry)) {
+      return
+    }
+    const path = root.childPath(dir, entry.name)
+    if (entry.isDir) {
+      root.preloadDir(path, entry)
+    } else {
+      root.preloadFile(path, entry, images)
+    }
+  }
+
+  function hoverRow(dir, entry) {
+    root.hoverTarget = entry ? {
+      dir: dir,
+      entry: entry
+    } : null
+    hoverTimer.restart()
+  }
+
+  function preloadHovered() {
+    const target = root.hoverTarget
+    if (!root.open || !target) {
+      return
+    }
+    if (target.dir === root.currentPath) {
+      root.schedulePreloads()
+      return
+    }
+    const images = root.preloadImages.slice()
+    root.preloadRow(target.dir, target.entry, images)
+    root.preloadImages = images
+  }
+
+  function flushPreview() {
+    if (previewTimer.running) {
+      previewTimer.stop()
+      root.loadPreview()
+    }
+  }
+
+  function clickRow(index) {
+    root.selected = index
+    currentColumn.reveal(index)
+    root.flushPreview()
+  }
+
+  function clickParentRow(index) {
+    const entry = root.parentEntries[index]
+    const parent = root.parentOf(root.currentPath)
+    if (!entry || root.childPath(parent, entry.name) === root.currentPath) {
+      return
+    }
+    root.navigateTo(parent, entry.name)
+    root.flushPreview()
+  }
+
+  function clickPreviewRow(index) {
+    const entry = root.previewEntries[index]
+    if (!entry || root.previewKind !== "dir") {
+      return
+    }
+    root.navigateTo(root.previewPath, entry.name)
+    root.flushPreview()
   }
 
   function landingEntry() {
@@ -1332,6 +1437,9 @@ PanelBase {
     const path = root.childPath(root.previewPath, entry.name)
     if (entry.isDir) {
       root.preloadDir(path, entry)
+      if (root.wantsHead(path) && !root.validHead(path)) {
+        root.requestHead(path, "preload", previewColumn)
+      }
     } else {
       root.preloadFile(path, entry, images)
     }
@@ -1373,8 +1481,8 @@ PanelBase {
         kind: "image",
         mime: mime
       })
-    } else if (root.isPdfMime(mime) && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
-      ExplorerPreview.requestPdf(token.path, token, true)
+    } else if (root.thumbSource(mime, entry).length > 0) {
+      root.requestThumb(root.thumbSource(mime, entry), token.path, token, true)
     } else if (!small || (code === 0 && !root.isTextMime(mime))) {
       previewCache.put(token.path, entry, {
         kind: "meta",
@@ -1434,8 +1542,8 @@ PanelBase {
       size: previewCache.contentSize(entry),
       mtime: previewCache.contentMtime(entry)
     }
-    if (root.isPdfMime(root.previewMime) && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
-      ExplorerPreview.requestPdf(path, token)
+    if (root.thumbSource(root.previewMime, entry).length > 0) {
+      root.requestThumb(root.thumbSource(root.previewMime, entry), path, token, false)
     } else if (previewCache.contentSize(entry) > root.previewMaxBytes) {
       root.applyMeta(job, "")
     } else if (root.isImageName(entry.name) && root.previewMime.indexOf("image/") === 0) {
@@ -1505,7 +1613,7 @@ PanelBase {
     if (root.previewKind !== "image" || path !== root.previewTarget || root.previewImageState === "converting") {
       return
     }
-    if (root.previewImageSource === "converted" || root.previewImageSource === "data") {
+    if (root.previewImageSource === "converted" || root.previewImageSource === "thumb") {
       root.previewKind = "meta"
       root.previewImageState = "error"
       root.previewError = "Cannot render this image"
@@ -1521,55 +1629,66 @@ PanelBase {
     ExplorerPreview.convert(path, root.previewGeneration, root.screenId)
   }
 
-  function isPdfMime(mime) {
-    return mime === "application/pdf"
+  function thumbSource(mime, entry) {
+    if (mime === "application/pdf" && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
+      return "pdf"
+    }
+    return mime.indexOf("video/") === 0 ? "video" : ""
   }
 
-  function showPdfPage(data) {
+  function requestThumb(source, path, token, preload) {
+    const ratio = root.modelData ? root.modelData.devicePixelRatio : 1
+    ExplorerPreview.requestThumb(source, path, token, preload, Math.round(previewImage.width * ratio), Math.round(previewImage.height * ratio))
+  }
+
+  function showThumb(file) {
     root.previewKind = "image"
-    root.previewImageSource = "data"
-    root.previewImagePath = data
+    root.previewImageSource = "thumb"
+    root.previewImagePath = file
     root.previewImageState = previewImage.status === Image.Ready ? "ready" : "loading"
   }
 
-  function finishPdf(token, path, code, text) {
+  function finishThumb(token, path, code, file) {
     if (token && token.preload) {
-      root.finishPreloadPdf(token, code, text)
+      root.finishPreloadThumb(token, code, file)
       return
     }
     const entry = root.previewEntry
     if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
+      if (code === 0) {
+        ExplorerPreview.discardThumb(file)
+      }
       return
     }
-    if (code !== 0 || text.length === 0) {
+    if (code !== 0) {
       root.applyMeta({
         path: path,
         gen: token,
         entry: entry
-      }, "Cannot render this PDF")
+      }, root.thumbSource(root.previewMime, entry) === "video" ? "Cannot render this video" : "Cannot render this PDF")
       return
     }
-    const data = root.pdfDataUrl(text)
     previewCache.put(path, entry, {
-      kind: "pdf",
+      kind: "thumb",
       mime: root.previewMime,
-      data: data
+      file: file
     })
-    root.showPdfPage(data)
+    root.showThumb(file)
   }
 
-  function finishPreloadPdf(token, code, text) {
-    if (code === 0 && text.length > 0) {
-      previewCache.put(token.path, token.entry, {
-        kind: "pdf",
-        mime: token.mime,
-        data: root.pdfDataUrl(text)
-      })
+  function finishPreloadThumb(token, code, file) {
+    if (code !== 0) {
+      return
     }
-  }
-
-  function pdfDataUrl(base64) {
-    return "data:image/png;base64," + base64
+    if (previewCache.peek(token.path, token.entry)) {
+      ExplorerPreview.discardThumb(file)
+      return
+    }
+    previewCache.put(token.path, token.entry, {
+      kind: "thumb",
+      mime: token.mime,
+      file: file
+    })
   }
 
   function finishImageConvert(token, path, tempPath, ok) {
@@ -2548,6 +2667,7 @@ PanelBase {
       previewMisses: previewCache.misses,
       preloadImages: root.preloadImages,
       probes: root.probeCache,
+      heads: Object.keys(root.headCache),
       watched: root.watchedPaths,
       readQueue: ExplorerDir.readQueue.map(job => job.role + ":" + job.path),
       previewQueue: ExplorerPreview.jobQueue.map(job => job.kind + ":" + job.path + (job.preload ? ":preload" : ""))
@@ -2777,6 +2897,12 @@ PanelBase {
 
   PreviewCache {
     id: previewCache
+
+    onDropped: record => {
+      if (record.kind === "thumb") {
+        ExplorerPreview.discardThumb(record.file)
+      }
+    }
   }
 
   DirWatcher {
@@ -2812,8 +2938,8 @@ PanelBase {
       root.finishText(token, path, code, text, lines)
     }
 
-    function onPdfReady(token, path, code, text) {
-      root.finishPdf(token, path, code, text)
+    function onThumbReady(token, path, code, file) {
+      root.finishThumb(token, path, code, file)
     }
 
     function onConvertReady(token, path, tempPath, ok) {
@@ -2863,6 +2989,14 @@ PanelBase {
         sourceSize.width: Math.max(1, Math.round(previewImage.width * 2))
       }
     }
+  }
+
+  Timer {
+    id: hoverTimer
+
+    interval: 80
+    running: false
+    onTriggered: root.preloadHovered()
   }
 
   Timer {
@@ -3031,6 +3165,18 @@ PanelBase {
     Item {
       id: columnsArea
 
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onClicked: mouse => {
+          if (mouse.button === Qt.BackButton) {
+            root.goParent()
+          } else {
+            root.enterSelected()
+          }
+        }
+      }
+
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.top: pathText.bottom
@@ -3053,6 +3199,8 @@ PanelBase {
           cursor: root.parentIndex()
           busy: root.loadingParent && root.slowParent
           emptyText: ""
+          clickable: true
+          onRowClicked: index => root.clickParentRow(index)
         }
 
         Rectangle {
@@ -3075,10 +3223,9 @@ PanelBase {
           headerLabel: root.sortLabel()
           bookmarkNumber: name => Bookmarks.numberFor(root.childPath(root.currentPath, name))
           emptyText: root.loadingCurrent ? "" : (root.currentDenied ? "Permission denied" : "Empty")
-          onRowClicked: index => {
-            root.selected = index
-            currentColumn.reveal(index)
-          }
+          onRowClicked: index => root.clickRow(index)
+          onRowHovered: index => root.hoverRow(root.currentPath, root.currentEntries[index])
+          onFirstVisibleChanged: preloadSettleTimer.restart()
           onRowActivated: index => {
             root.selected = index
             const entry = root.selectedEntry()
@@ -3113,6 +3260,9 @@ PanelBase {
             cursor: -1
             busy: root.loadingPreview && root.slowPreview
             emptyText: ""
+            clickable: true
+            onRowClicked: index => root.clickPreviewRow(index)
+            onRowHovered: index => root.hoverRow(root.previewPath, root.previewEntries[index])
           }
 
           Text {
@@ -3222,11 +3372,11 @@ PanelBase {
               id: previewImage
 
               anchors.fill: parent
-              source: root.previewImageSource === "data" ? root.previewImagePath : (root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : "")
+              source: root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : ""
               fillMode: Image.PreserveAspectFit
               asynchronous: true
               cache: root.previewImageSource === "native"
-              sourceSize.width: Math.max(1, Math.round(width * 2))
+              sourceSize.width: root.previewImageSource === "thumb" ? 0 : Math.max(1, Math.round(width * 2))
 
               onStatusChanged: {
                 if (root.previewKind !== "image") {
@@ -3375,6 +3525,7 @@ PanelBase {
     property alias scrollDriver: columnScroll
     signal rowClicked(int index)
     signal rowActivated(int index)
+    signal rowHovered(int index)
 
     readonly property int rowHeight: root.rowHeight
     readonly property int iconSize: Math.round(16 * Theme.scale)
@@ -3627,6 +3778,11 @@ PanelBase {
             drag.threshold: 10
             onClicked: column.rowClicked(rowItem.entryIndex)
             onDoubleClicked: column.rowActivated(rowItem.entryIndex)
+            onContainsMouseChanged: {
+              if (containsMouse) {
+                column.rowHovered(rowItem.entryIndex)
+              }
+            }
           }
 
           Item {
