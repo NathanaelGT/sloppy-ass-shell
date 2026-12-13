@@ -140,6 +140,8 @@ PanelBase {
   property string dragPath: ""
   property var countCache: ({})
   property var probeCache: ({})
+  property var readStamps: ({})
+  property var watchedPaths: []
   readonly property int largeDirItems: 20000
   property SmoothScroll activeScroll: null
 
@@ -300,6 +302,57 @@ PanelBase {
   function abandonSorts() {
     root.sortToken += 1
     root.sortGroup = null
+  }
+
+  function entryByName(listing, name) {
+    if (!listing.byName) {
+      const map = new Map()
+      const list = listing.source || listing.entries
+      for (let i = 0; i < list.length; i++) {
+        map.set(list[i].name, list[i])
+      }
+      listing.byName = map
+    }
+    return listing.byName.get(name) || null
+  }
+
+  function entryFor(path) {
+    const parent = root.parentOf(path)
+    const listing = parent === path ? null : root.cache[parent]
+    return listing ? root.entryByName(listing, root.baseName(path)) : null
+  }
+
+  function stampFor(path) {
+    const entry = root.entryFor(path)
+    return entry && !entry.isLink ? entry.mtime : null
+  }
+
+  function validListing(path) {
+    const listing = root.cache[path]
+    if (!listing) {
+      return null
+    }
+    if (listing.watched) {
+      return listing
+    }
+    const entry = root.entryFor(path)
+    if (entry && !entry.isLink && listing.stamp !== null && entry.mtime === listing.stamp) {
+      return listing
+    }
+    delete root.cache[path]
+    return null
+  }
+
+  function purgeCaches(path) {
+    const parent = root.parentOf(path)
+    for (const key in root.cache) {
+      if (key !== path && key !== parent && root.parentOf(key) !== path) {
+        delete root.cache[key]
+      }
+    }
+    previewCache.purgeExcept(path)
+    root.probeCache = ({})
+    root.readStamps = ({})
   }
 
   function slotListing(slot) {
@@ -661,6 +714,8 @@ PanelBase {
   function reset() {
     root.abandonSorts()
     root.cache = ({})
+    root.readStamps = ({})
+    previewCache.clear()
     ExplorerDir.clearReadQueue()
     root.currentEntries = []
     root.parentEntries = []
@@ -722,6 +777,7 @@ PanelBase {
       return
     }
     root.cancelReads()
+    root.purgeCaches(path)
     root.rememberCursor()
     root.clearSearch()
     root.previousPath = root.currentPath
@@ -742,7 +798,7 @@ PanelBase {
 
   function loadCurrent(selectName) {
     root.pendingSelectName = selectName
-    const hit = root.cache[root.currentPath]
+    const hit = root.validListing(root.currentPath)
     if (hit) {
       root.deliver("current", root.currentPath, hit)
       return
@@ -820,7 +876,7 @@ PanelBase {
       parentSlowTimer.stop()
       return
     }
-    const hit = root.cache[path]
+    const hit = root.validListing(path)
     if (hit) {
       root.deliver("parent", path, hit)
       return
@@ -873,8 +929,50 @@ PanelBase {
     if (entry.isDir) {
       root.previewKind = "dir"
       root.previewPath = path
+      if (!entry.broken && root.isEntryReadable(entry) && root.validListing(path)) {
+        root.loadPreview()
+        return
+      }
+    } else if (!entry.broken) {
+      const record = previewCache.get(path, entry)
+      if (record) {
+        root.applyCachedPreview(path, entry, record)
+        return
+      }
     }
     previewTimer.restart()
+  }
+
+  function applyCachedPreview(path, entry, record) {
+    root.previewEntry = entry
+    root.previewMime = record.mime
+    root.previewMeta = {
+      size: entry.size,
+      mtime: entry.mtime
+    }
+    if (record.kind === "text") {
+      root.previewKind = "text"
+      root.previewLineCount = record.lineCount
+      root.previewText = record.text
+    } else if (record.kind === "image") {
+      root.showNativeImage(path)
+    } else {
+      root.previewKind = "meta"
+      root.previewError = record.error
+    }
+  }
+
+  function showNativeImage(path) {
+    const source = root.fileUri(path)
+    root.previewKind = "image"
+    root.previewImagePath = path
+    root.previewImageSource = "native"
+    if (previewImage.source === source && previewImage.status === Image.Error) {
+      root.previewImageState = "converting"
+      root.requestImageConvert(path)
+    } else {
+      root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
+    }
   }
 
   function markPreviewDenied() {
@@ -938,7 +1036,7 @@ PanelBase {
   }
 
   function loadPreviewDir(path) {
-    const hit = root.cache[path]
+    const hit = root.validListing(path)
     if (hit) {
       root.previewError = hit.denied ? "Permission denied" : ""
       root.previewReason = hit.denied ? "permission-denied" : ""
@@ -995,16 +1093,11 @@ PanelBase {
     if (entry.size > root.previewMaxBytes) {
       root.applyMeta(job, "")
     } else if (root.isImageName(entry.name) && root.previewMime.indexOf("image/") === 0) {
-      const source = root.fileUri(path)
-      root.previewKind = "image"
-      root.previewImagePath = path
-      root.previewImageSource = "native"
-      if (previewImage.source === source && previewImage.status === Image.Error) {
-        root.previewImageState = "converting"
-        root.requestImageConvert(path)
-      } else {
-        root.previewImageState = previewImage.source === source && previewImage.status === Image.Ready ? "ready" : "loading"
-      }
+      previewCache.put(path, entry, {
+        kind: "image",
+        mime: root.previewMime
+      })
+      root.showNativeImage(path)
     } else if (code === 0 && root.isTextMime(root.previewMime)) {
       ExplorerPreview.requestText(path, token)
     } else {
@@ -1021,6 +1114,12 @@ PanelBase {
       root.previewKind = "text"
       root.previewLineCount = root.countLines(text)
       root.previewText = ansiText.toRich(text)
+      previewCache.put(path, entry, {
+        kind: "text",
+        mime: root.previewMime,
+        lineCount: root.previewLineCount,
+        text: root.previewText
+      })
     } else {
       root.applyMeta({
         path: path,
@@ -1037,6 +1136,13 @@ PanelBase {
       mtime: job.entry.mtime
     }
     root.previewError = error
+    if (error.length === 0) {
+      previewCache.put(job.path, job.entry, {
+        kind: "meta",
+        mime: root.previewMime,
+        error: ""
+      })
+    }
   }
 
   function failImage(path) {
@@ -1494,10 +1600,16 @@ PanelBase {
   }
 
   function enqueueRead(path, role) {
-    if (root.cache[path]) {
-      root.deliver(role, path, root.cache[path])
+    const hit = root.validListing(path)
+    if (hit) {
+      root.deliver(role, path, hit)
       return
     }
+    root.requestRead(path, role)
+  }
+
+  function requestRead(path, role) {
+    root.readStamps[path] = root.stampFor(path)
     ExplorerDir.request(path, role, root)
   }
 
@@ -1532,6 +1644,10 @@ PanelBase {
       source: holder ? holder.source : entries,
       pack: holder ? holder.pack : null
     }
+    const stamp = root.readStamps[path]
+    listing.stamp = stamp === undefined ? null : stamp
+    listing.watched = root.watchedPaths.indexOf(path) >= 0
+    delete root.readStamps[path]
     root.cache[path] = listing
     root.lastReadMs = ms
     const slots = ["current", "parent", "preview"]
@@ -1995,6 +2111,28 @@ PanelBase {
     }
   }
 
+  function testCacheState() {
+    const listings = {}
+    for (const key in root.cache) {
+      const listing = root.cache[key]
+      listings[key] = {
+        count: listing.source ? listing.source.length : listing.entries.length,
+        stamp: listing.stamp,
+        watched: listing.watched
+      }
+    }
+    return {
+      listings: listings,
+      previews: previewCache.paths(),
+      previewHits: previewCache.hits,
+      previewMisses: previewCache.misses,
+      probes: root.probeCache,
+      watched: root.watchedPaths,
+      readQueue: ExplorerDir.readQueue.map(job => job.role + ":" + job.path),
+      previewQueue: ExplorerPreview.jobQueue.map(job => job.kind + ":" + job.path + (job.preload ? ":preload" : ""))
+    }
+  }
+
   function testMove(delta) {
     return root.moveSelection(delta)
   }
@@ -2200,6 +2338,10 @@ PanelBase {
 
   AnsiText {
     id: ansiText
+  }
+
+  PreviewCache {
+    id: previewCache
   }
 
   Connections {

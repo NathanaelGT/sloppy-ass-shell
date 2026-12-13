@@ -1072,6 +1072,16 @@ ShellRoot {
       return JSON.stringify(state)
     }
 
+    function explorerCacheState(): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      const state = root.explorerCall(panel => panel.testCacheState())
+      return JSON.stringify(state || {
+        open: false
+      })
+    }
+
     function explorerMove(delta: int): bool {
       return root.explorerCall(panel => panel.testMove(delta)) === true
     }
