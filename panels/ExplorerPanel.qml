@@ -3582,7 +3582,7 @@ PanelBase {
                 anchors.fill: parent
                 anchors.margins: previewPane.padding
                 source: root.previewImagePath.length > 0 ? root.imageUrl(root.previewImagePath, root.previewImageSource === "native" ? root.previewImageStamp : "") : ""
-                fillMode: Image.PreserveAspectFit
+                fillMode: implicitWidth <= width && implicitHeight <= height ? Image.Pad : Image.PreserveAspectFit
                 asynchronous: true
                 cache: root.previewImageSource === "native"
                 sourceSize.width: root.previewImageSource === "thumb" ? 0 : Math.max(1, Math.round(width * 2))
