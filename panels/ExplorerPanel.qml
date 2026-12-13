@@ -4093,7 +4093,11 @@ PanelBase {
                   clip: true
                   verticalAlignment: TextInput.AlignVCenter
                   onTextChanged: tableFilterTimer.restart()
-                  onAccepted: root.applyTableFilter()
+                  onAccepted: {
+                    root.applyTableFilter()
+                    root.focusKeyCatcher()
+                    root.disarmExitClose()
+                  }
                   Keys.onEscapePressed: event => {
                     if (text.length > 0) {
                       text = ""
