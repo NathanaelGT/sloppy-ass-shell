@@ -1881,9 +1881,7 @@ PanelBase {
       return ""
     }
     const path = root.childPath(root.currentPath, entry.name)
-    const parts = [root.selectedSizeText(entry, path)]
-    parts.push(root.formatMtime(previewCache.contentMtime(entry)))
-    parts.push(root.previewPositionText(entry, path))
+    const parts = [root.previewPositionText(entry, path), root.selectedSizeText(entry, path), root.formatMtime(previewCache.contentMtime(entry))]
     return parts.filter(part => part.length > 0).join("  ·  ")
   }
 
