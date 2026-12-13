@@ -1855,9 +1855,6 @@ PanelBase {
     if (root.probeCache[path] > root.largeDirItems) {
       return "over " + root.itemCountText(root.largeDirItems)
     }
-    if (root.previewKind === "dir" && root.previewPath === path && root.previewReason === "" && !root.loadingPreview) {
-      return root.itemCountText(root.previewEntries.length)
-    }
     return ""
   }
 
@@ -1869,7 +1866,8 @@ PanelBase {
       return (Math.floor(textPreview.contentY / root.textLineHeight) + 1) + "/" + root.formatCount(root.previewTotalLines)
     }
     if (root.previewKind === "dir" && entry.isDir && root.previewReason === "" && !root.loadingPreview && root.previewEntries.length > 0 && !(root.probeCache[path] > root.largeDirItems)) {
-      return (Math.floor(previewColumn.contentY / root.rowHeight) + 1) + "/" + root.formatCount(root.previewEntries.length)
+      const row = previewColumn.pointerRow >= 0 && previewColumn.pointerRow < root.previewEntries.length ? previewColumn.pointerRow : Math.floor(previewColumn.contentY / root.rowHeight)
+      return (row + 1) + "/" + root.formatCount(root.previewEntries.length)
     }
     if (root.previewKind === "image" && root.previewImageSource === "thumb" && root.previewMime === "application/pdf" && pageView.height > 0) {
       return (Math.floor(pageView.contentY / pageView.height + 0.5) + 1) + "/" + root.previewPages
@@ -1884,7 +1882,7 @@ PanelBase {
     }
     const path = root.childPath(root.currentPath, entry.name)
     const parts = [root.selectedSizeText(entry, path)]
-    parts.push("modified " + root.formatMtime(previewCache.contentMtime(entry)))
+    parts.push(root.formatMtime(previewCache.contentMtime(entry)))
     parts.push(root.previewPositionText(entry, path))
     return parts.filter(part => part.length > 0).join("  ·  ")
   }
