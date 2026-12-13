@@ -143,8 +143,10 @@ explorerTableFilter <text>` sets the filter box (applied 300 ms later; quote a
 text with spaces). `explorerState.table` is null or reports `name`, `page`,
 `cursor` (key paging), `sort`, `desc`, `filter`, `total`, `hasMore`,
 `loading`, `error`, `range`, `rows` (cell texts), `widths` and `contentX`;
-`scrolls.grid` is the row grid. Injected typing cannot reach the filter box,
-so its Esc handling has no seam.
+`scrolls.grid` is the row grid. The Explorer holds keyboard focus, so a
+`dotool` click on the filter box followed by `type` does reach it: Enter
+applies and hands focus back (`h` then closes the table), Esc clears a
+non-empty filter and closes the panel on an empty one.
 Multi-key and modifier
 motions have seams: `test explorerMotion <gg|G|halfDown|halfUp>` mirrors
 `gg`, `G` and `Ctrl-d`/`Ctrl-u` (half a viewport, cursor kept visible), `test
