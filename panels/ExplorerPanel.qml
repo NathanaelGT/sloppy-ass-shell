@@ -3139,7 +3139,7 @@ PanelBase {
   }
 
   function testTablePage(page) {
-    if (root.tableOpen === null || page < 0) {
+    if (root.tableOpen === null || page < 0 || (root.tableCursor && page >= root.tableAfters.length)) {
       return false
     }
     root.goTablePage(page)
