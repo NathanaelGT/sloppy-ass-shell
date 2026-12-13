@@ -107,6 +107,25 @@ PanelBase {
   property int bookmarkSelection: 0
   property bool actionOpen: false
   property int actionSelection: 0
+  readonly property var sortKeys: ({
+      n: "name",
+      m: "mtime",
+      s: "size",
+      e: "ext"
+    })
+  readonly property var linemodeKeys: ({
+      s: "size",
+      m: "mtime",
+      p: "permissions",
+      o: "owner",
+      n: "none"
+    })
+  readonly property var motions: ({
+      gg: () => root.goFirst(),
+      G: () => root.goLast(),
+      halfDown: () => root.moveHalfPage(1),
+      halfUp: () => root.moveHalfPage(-1)
+    })
   readonly property var pathActions: [
     {
       letter: "c",
@@ -1497,39 +1516,19 @@ PanelBase {
   }
 
   function setSortKey(key) {
-    let field = ""
-    if (key === "n" || key === "N") {
-      field = "name"
-    } else if (key === "m" || key === "M") {
-      field = "mtime"
-    } else if (key === "s" || key === "S") {
-      field = "size"
-    } else if (key === "e" || key === "E") {
-      field = "ext"
-    }
-    if (field.length === 0) {
+    const field = root.sortKeys[key.toLowerCase()]
+    if (typeof field !== "string") {
       return false
     }
     root.sortField = field
-    root.sortReverse = key === "N" || key === "M" || key === "S" || key === "E"
+    root.sortReverse = key !== key.toLowerCase()
     root.applySort()
     return true
   }
 
   function setLinemodeKey(key) {
-    let mode = ""
-    if (key === "s") {
-      mode = "size"
-    } else if (key === "m") {
-      mode = "mtime"
-    } else if (key === "p") {
-      mode = "permissions"
-    } else if (key === "o") {
-      mode = "owner"
-    } else if (key === "n") {
-      mode = "none"
-    }
-    if (mode.length === 0) {
+    const mode = root.linemodeKeys[key]
+    if (typeof mode !== "string") {
       return false
     }
     root.linemode = mode
@@ -1652,20 +1651,27 @@ PanelBase {
     return true
   }
 
+  function actionFor(letter) {
+    for (let i = 0; i < root.pathActions.length; i++) {
+      if (root.pathActions[i].letter === letter) {
+        return root.pathActions[i]
+      }
+    }
+    return null
+  }
+
   function actionArgv(letter) {
     const entry = root.selectedEntry()
     if (!entry) {
       return null
     }
+    const action = root.actionFor(letter)
+    if (!action) {
+      return null
+    }
     const path = root.childPath(root.currentPath, entry.name)
     const dir = entry.isDir ? path : root.parentOf(path)
-    for (let i = 0; i < root.pathActions.length; i++) {
-      const action = root.pathActions[i]
-      if (action.letter === letter) {
-        return action.argv(path, dir)
-      }
-    }
-    return null
+    return action.argv(path, dir)
   }
 
   function runAction(letter) {
@@ -1691,13 +1697,8 @@ PanelBase {
       root.moveActionSelection(-1)
     } else if (key === Qt.Key_Escape) {
       root.closeActionOverlay()
-    } else if (text.length === 1) {
-      for (let i = 0; i < root.pathActions.length; i++) {
-        if (root.pathActions[i].letter === text) {
-          root.runAction(text)
-          break
-        }
-      }
+    } else if (text.length === 1 && root.actionFor(text)) {
+      root.runAction(text)
     }
     return true
   }
@@ -2131,6 +2132,11 @@ PanelBase {
     root.motionPending = false
   }
 
+  function runMotion(name) {
+    const motion = root.motions[name]
+    return motion ? motion() : false
+  }
+
   function goHome() {
     if (root.homeRoot.length === 0 || root.currentPath === root.homeRoot) {
       return false
@@ -2386,9 +2392,9 @@ PanelBase {
       return true
     }
     if (ctrl && key === Qt.Key_D) {
-      root.moveHalfPage(1)
+      root.runMotion("halfDown")
     } else if (ctrl && key === Qt.Key_U) {
-      root.moveHalfPage(-1)
+      root.runMotion("halfUp")
     } else if (key >= Qt.Key_F1 && key <= Qt.Key_F12) {
       root.jumpToBookmark(key - Qt.Key_F1 + 1)
     } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
@@ -2396,7 +2402,7 @@ PanelBase {
     } else if (text === "g") {
       root.pressG()
     } else if (text === "G") {
-      root.goLast()
+      root.runMotion("G")
     } else if (text === "j" || key === Qt.Key_Down) {
       root.moveSelection(1)
     } else if (text === "k" || key === Qt.Key_Up) {
@@ -2561,19 +2567,7 @@ PanelBase {
 
   function testMotion(name) {
     root.clearMotion()
-    if (name === "gg") {
-      return root.goFirst()
-    }
-    if (name === "G") {
-      return root.goLast()
-    }
-    if (name === "halfDown") {
-      return root.moveHalfPage(1)
-    }
-    if (name === "halfUp") {
-      return root.moveHalfPage(-1)
-    }
-    return false
+    return root.runMotion(name)
   }
 
   function testHome() {
