@@ -142,6 +142,8 @@ PanelBase {
   property var probeCache: ({})
   property var readStamps: ({})
   property var watchedPaths: []
+  property string previewStamp: ""
+  property int refreshIndex: -1
   readonly property int largeDirItems: 20000
   property SmoothScroll activeScroll: null
 
@@ -341,6 +343,73 @@ PanelBase {
     }
     delete root.cache[path]
     return null
+  }
+
+  function stampOf(entry) {
+    return entry.mtime + ":" + entry.size
+  }
+
+  function isLargeListing(path) {
+    const listing = root.cache[path]
+    return listing !== undefined && (listing.source || listing.entries).length > root.largeDirItems
+  }
+
+  function watchTargets() {
+    const out = []
+    if (!root.open || root.currentPath.length === 0) {
+      return out
+    }
+    const add = path => {
+      const listing = root.cache[path]
+      if (path.length > 0 && out.indexOf(path) < 0 && !root.isLargeListing(path) && !(listing && listing.denied)) {
+        out.push(path)
+      }
+    }
+    add(root.currentPath)
+    add(root.parentOf(root.currentPath))
+    if (root.previewKind === "dir" && root.previewError.length === 0) {
+      add(root.previewPath)
+    }
+    return out
+  }
+
+  function updateWatch() {
+    const targets = root.watchTargets()
+    for (const key in root.cache) {
+      const listing = root.cache[key]
+      if (targets.indexOf(key) < 0) {
+        listing.watched = false
+      } else if (!listing.watched && root.validListing(key)) {
+        listing.watched = true
+      }
+    }
+    root.watchedPaths = targets
+    dirWatcher.paths = targets
+  }
+
+  function refreshDir(path) {
+    if (!root.open) {
+      return
+    }
+    delete root.cache[path]
+    if (path === root.currentPath) {
+      const entry = root.selectedEntry()
+      root.countCache = ({})
+      root.refreshIndex = root.selected
+      root.loadCurrent(entry ? entry.name : "")
+    } else if (path === root.parentOf(root.currentPath)) {
+      root.loadParent()
+    } else if (path === root.previewPath && root.previewKind === "dir") {
+      root.loadPreviewDir(path)
+    }
+  }
+
+  function releaseCaches() {
+    root.cache = ({})
+    root.readStamps = ({})
+    root.probeCache = ({})
+    previewCache.clear()
+    root.updateWatch()
   }
 
   function purgeCaches(path) {
@@ -778,6 +847,7 @@ PanelBase {
     }
     root.cancelReads()
     root.purgeCaches(path)
+    root.refreshIndex = -1
     root.rememberCursor()
     root.clearSearch()
     root.previousPath = root.currentPath
@@ -792,6 +862,7 @@ PanelBase {
     root.motionPending = false
     root.pendingPrefix = ""
     ExplorerDir.clearCountQueue()
+    root.updateWatch()
     root.loadCurrent(selectName)
     root.loadParent()
   }
@@ -825,10 +896,17 @@ PanelBase {
       const found = root.entryIndex(root.currentEntries, name)
       if (found >= 0) {
         index = found
+      } else if (root.refreshIndex >= 0) {
+        index = Math.min(root.refreshIndex, root.currentEntries.length - 1)
       }
     }
+    root.refreshIndex = -1
     root.selected = root.currentEntries.length === 0 ? -1 : index
     root.pendingSelectName = ""
+    const shown = root.selectedEntry()
+    if (shown && root.previewTarget === root.childPath(root.currentPath, shown.name) && root.previewStamp !== root.stampOf(shown)) {
+      root.schedulePreview()
+    }
     currentColumn.reveal(root.selected)
     root.requestVisibleCounts()
   }
@@ -926,6 +1004,7 @@ PanelBase {
     }
     const path = root.childPath(root.currentPath, entry.name)
     root.previewTarget = path
+    root.previewStamp = root.stampOf(entry)
     if (entry.isDir) {
       root.previewKind = "dir"
       root.previewPath = path
@@ -1040,6 +1119,7 @@ PanelBase {
     if (hit) {
       root.previewError = hit.denied ? "Permission denied" : ""
       root.previewReason = hit.denied ? "permission-denied" : ""
+      root.updateWatch()
       root.deliver("preview", path, hit)
       return
     }
@@ -1059,11 +1139,13 @@ PanelBase {
       previewSlowTimer.stop()
       root.previewError = "Large directory (more than " + root.formatCount(root.largeDirItems) + " items). Press l to open."
       root.previewReason = "large-directory"
+      root.updateWatch()
       return
     }
     root.loadingPreview = true
     root.slowPreview = false
     previewSlowTimer.restart()
+    root.updateWatch()
     root.enqueueRead(path, "preview")
   }
 
@@ -1650,6 +1732,7 @@ PanelBase {
     delete root.readStamps[path]
     root.cache[path] = listing
     root.lastReadMs = ms
+    root.updateWatch()
     const slots = ["current", "parent", "preview"]
     for (let i = 0; i < slots.length; i++) {
       if (root.deliveryTarget(slots[i], path)) {
@@ -2305,6 +2388,7 @@ PanelBase {
       root.clearDrag()
       root.invalidatePreview()
       root.stopImageConvert()
+      root.releaseCaches()
     }
   }
 
@@ -2342,6 +2426,12 @@ PanelBase {
 
   PreviewCache {
     id: previewCache
+  }
+
+  DirWatcher {
+    id: dirWatcher
+
+    onChanged: path => root.refreshDir(path)
   }
 
   Connections {
