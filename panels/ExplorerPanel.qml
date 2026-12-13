@@ -1733,6 +1733,9 @@ PanelBase {
     if (mime === "application/pdf" && previewCache.contentSize(entry) <= root.pdfMaxBytes) {
       return "pdf"
     }
+    if (mime.indexOf("font/") === 0) {
+      return "font"
+    }
     return mime.indexOf("video/") === 0 ? "video" : ""
   }
 
@@ -1816,7 +1819,11 @@ PanelBase {
         path: path,
         gen: token,
         entry: entry
-      }, root.thumbSource(root.previewMime, entry) === "video" ? "Cannot render this video" : "Cannot render this PDF")
+      }, "Cannot render this " + ({
+          video: "video",
+          pdf: "PDF",
+          font: "font"
+        })[root.thumbSource(root.previewMime, entry)])
       return
     }
     const record = root.thumbRecord(root.previewMime, file, pages)
