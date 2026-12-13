@@ -40,12 +40,12 @@ Singleton {
     return root.formats.find(suffix => lower.endsWith(suffix) && lower.length > suffix.length) || ""
   }
 
-  function browsable(entry) {
+  function browsable(entry, size) {
     if (!entry || entry.isDir || entry.broken) {
       return false
     }
     const format = root.formatOf(entry.name)
-    return format.length > 0 && !(root.compressedTars.indexOf(format) >= 0 && entry.size > root.compressedTarLimit)
+    return format.length > 0 && !(root.compressedTars.indexOf(format) >= 0 && size > root.compressedTarLimit)
   }
 
   function locate(path) {
@@ -70,8 +70,8 @@ Singleton {
     return root.locate(path) !== null
   }
 
-  function register(path, entry) {
-    const stamp = entry.size + ":" + entry.mtime
+  function register(path, size, mtime) {
+    const stamp = size + ":" + mtime
     const known = root.archives[path]
     if (known && known.stamp === stamp) {
       return
@@ -227,14 +227,15 @@ Singleton {
       return
     }
     const perms = match[1]
-    const isLink = perms.charAt(0) === "l"
+    const isLink = perms.charAt(0) === "l" || perms.charAt(0) === "h"
     let raw = match[6]
     let target = ""
     if (isLink) {
-      const arrow = raw.indexOf(" -> ")
-      if (arrow >= 0) {
-        target = root.decodeName(raw.slice(arrow + 4))
-        raw = raw.slice(0, arrow)
+      const marker = perms.charAt(0) === "l" ? " -> " : " link to "
+      const at = raw.indexOf(marker)
+      if (at >= 0) {
+        target = root.decodeName(raw.slice(at + marker.length))
+        raw = raw.slice(0, at)
       }
     }
     const parts = root.decodeName(raw).split("/").filter(part => part.length > 0 && part !== ".")

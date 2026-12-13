@@ -768,12 +768,12 @@ PanelBase {
   }
 
   function opensAsDir(entry) {
-    return entry.isDir || ExplorerArchive.browsable(entry)
+    return entry.isDir || (ExplorerArchive.browsable(entry, previewCache.contentSize(entry)) && !ExplorerArchive.contains(root.currentPath))
   }
 
   function registerArchive(path, entry) {
-    if (!entry.isDir && ExplorerArchive.browsable(entry)) {
-      ExplorerArchive.register(path, entry)
+    if (!entry.isDir && root.opensAsDir(entry)) {
+      ExplorerArchive.register(path, previewCache.contentSize(entry), previewCache.contentMtime(entry))
     }
   }
 
@@ -1484,7 +1484,7 @@ PanelBase {
       return
     }
     const path = root.childPath(dir, entry.name)
-    if (ExplorerArchive.browsable(entry) || ExplorerArchive.contains(path)) {
+    if (ExplorerArchive.browsable(entry, 0) || ExplorerArchive.contains(path)) {
       return
     }
     if (entry.isDir) {
@@ -1558,7 +1558,7 @@ PanelBase {
       return
     }
     const path = root.childPath(root.previewPath, entry.name)
-    if (ExplorerArchive.browsable(entry) || ExplorerArchive.contains(path)) {
+    if (ExplorerArchive.browsable(entry, 0) || ExplorerArchive.contains(path)) {
       return
     }
     if (entry.isDir) {
@@ -2420,7 +2420,7 @@ PanelBase {
 
   function openActionOverlay() {
     const entry = root.selectedEntry()
-    if (!entry || root.bookmarkOpen || ExplorerArchive.contains(root.currentPath) || ExplorerArchive.browsable(entry)) {
+    if (!entry || root.bookmarkOpen || ExplorerArchive.contains(root.currentPath) || root.opensAsDir(entry)) {
       return false
     }
     root.actionOpen = true
