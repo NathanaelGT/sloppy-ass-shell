@@ -55,7 +55,8 @@ directory over 5,000 entries its first rows are preloaded; first-row results
 are kept per path (with their sort direction and hidden flag) and purged
 with the probes, which navigation keeps for the new directory and its
 children. PDFs and videos (mp4, m4v, mkv, webm, mov, avi) are previewed as a
-WebP thumbnail fitted to the pane in device pixels (`services/explorer-thumb.sh`):
+WebP thumbnail fitted to the pane in device pixels (`services/explorer-thumb.sh`,
+never enlarged; the pane shows any image smaller than itself at its own size):
 a PDF's first page through `pdftoppm`, a video's embedded cover when it has
 one, otherwise ffmpeg's `thumbnail` pick from 24 frames at 10 % of its length.
 The files live in `/tmp/quickshell/explorer-thumbs-<pid>-<stamp>/` (tmpfs), are
@@ -63,7 +64,7 @@ deleted when their cache record is evicted, and folders left by dead shells are
 removed on start; they are preloaded like any other file. A PDF's page count
 comes back with page 1, and the pane scrolls through every page, one page per
 pane height (a wheel notch moves one page and always rests on a page edge).
-Later pages are rendered one at a time as the visible page and the one after
+Later pages are rendered one at a time as the visible page and the two after
 it come into view; their files join the PDF's cache record and go with it. Text previews read only the lines the pane
 shows plus four (`head` piped through `bat`, each line cut at 400 characters,
 no wrapping), and the pane's height is a whole number of lines with no
@@ -110,8 +111,9 @@ name.
   rejected in ADR 0020, since it is unsorted; the first-rows pass reads every
   name and sorts outside the shell instead.
 
-The path line ends with the selected row's info: size (items for a folder,
-"over 20,000 items" for a large one), modified time, and the preview position
-as top line / line count for text under 100 KiB (the text job counts the
-file's lines with `gawk` in the same run), top item / item count for a folder,
-and page / page count for a PDF; other previews show no position.
+The path line ends with the selected row's info: the preview position as top
+line / line count for text under 100 KiB (the text job counts the file's lines
+with `gawk` in the same run), hovered preview row (else top row) / item count
+for a folder, and page / page count for a PDF (other previews show none), then
+the size (files only, "over 20,000 items" for a large folder, which has no
+position), then the modified time. No creation time: GNU `find` reports none.
