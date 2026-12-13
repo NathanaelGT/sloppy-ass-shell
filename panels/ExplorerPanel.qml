@@ -177,6 +177,8 @@ PanelBase {
   readonly property int preloadDirItems: 2000
   property int refreshIndex: -1
   readonly property int largeDirItems: 20000
+  readonly property int headDirItems: 5000
+  property string partialCurrent: ""
   property SmoothScroll activeScroll: null
 
   function sortDescending() {
@@ -391,7 +393,7 @@ PanelBase {
 
   function isLargeListing(path) {
     const listing = root.cache[path]
-    return listing !== undefined && (listing.source || listing.entries).length > root.largeDirItems
+    return (listing !== undefined && (listing.source || listing.entries).length > root.largeDirItems) || root.probeCache[path] > root.largeDirItems
   }
 
   function watchTargets() {
@@ -466,7 +468,11 @@ PanelBase {
       }
     }
     previewCache.purgeExcept(path)
-    root.probeCache = ({})
+    const probes = {}
+    if (root.probeCache[path] !== undefined) {
+      probes[path] = root.probeCache[path]
+    }
+    root.probeCache = probes
     root.readStamps = ({})
   }
 
@@ -924,17 +930,60 @@ PanelBase {
     root.loadingCurrent = true
     root.slowRead = false
     slowTimer.restart()
+    if (root.wantsHead(root.currentPath)) {
+      root.requestHead(root.currentPath, "current", currentColumn)
+    }
     root.enqueueRead(root.currentPath, "current")
   }
 
+  function wantsHead(path) {
+    return root.sortField === "name" && root.probeCache[path] > root.headDirItems
+  }
+
+  function requestHead(path, role, column) {
+    ExplorerDir.requestHead(path, role, root, column.viewportRows * 2, root.sortReverse, root.showHidden)
+  }
+
+  function receiveHead(role, path, entries) {
+    if (!root.deliveryTarget(role, path)) {
+      return
+    }
+    if (role === "current") {
+      if (!root.loadingCurrent || entries.length === 0) {
+        return
+      }
+      root.partialCurrent = path
+      root.currentAll = entries
+      root.currentEntries = root.filterEntries(entries)
+      if (root.selected < 0) {
+        const name = root.pendingSelectName.length > 0 ? root.pendingSelectName : (root.cursorMemory[path] || "")
+        root.selected = Math.max(0, root.entryIndex(root.currentEntries, name))
+      }
+      currentColumn.reveal(root.selected)
+    } else if (role === "preview") {
+      if (!root.loadingPreview) {
+        return
+      }
+      root.previewAll = entries
+      root.previewEntries = root.filterEntries(entries)
+      if (root.probeCache[path] > root.largeDirItems) {
+        root.loadingPreview = false
+        root.slowPreview = false
+        previewSlowTimer.stop()
+      }
+    }
+  }
+
   function applyCurrent(listing) {
+    const partialName = root.partialCurrent === root.currentPath && root.selected >= 0 && root.selected < root.currentEntries.length ? root.currentEntries[root.selected].name : ""
+    root.partialCurrent = ""
     root.loadingCurrent = false
     root.slowRead = false
     slowTimer.stop()
     root.currentAll = listing.entries
     root.currentEntries = root.filterEntries(listing.entries)
     root.currentDenied = listing.denied
-    let name = root.pendingSelectName
+    let name = partialName.length > 0 ? partialName : root.pendingSelectName
     if (name.length === 0 && root.cursorMemory[root.currentPath]) {
       name = root.cursorMemory[root.currentPath]
     }
@@ -1200,7 +1249,7 @@ PanelBase {
       ExplorerDir.requestProbe(path, true)
       return
     }
-    if (probed > root.largeDirItems) {
+    if (probed > root.largeDirItems && root.sortField !== "name") {
       root.loadingPreview = false
       root.slowPreview = false
       previewSlowTimer.stop()
@@ -1213,7 +1262,12 @@ PanelBase {
     root.slowPreview = false
     previewSlowTimer.restart()
     root.updateWatch()
-    root.enqueueRead(path, "preview")
+    if (root.wantsHead(path)) {
+      root.requestHead(path, "preview", previewColumn)
+    }
+    if (probed <= root.largeDirItems) {
+      root.enqueueRead(path, "preview")
+    }
   }
 
   function receiveProbe(path, count) {
@@ -2733,13 +2787,6 @@ PanelBase {
 
   Connections {
     target: ExplorerDir
-
-    function onReadReady(owner, role, path, entries, denied, readMs, buildMs) {
-      if (owner !== root) {
-        return
-      }
-      root.receiveRead(path, entries, denied, readMs, buildMs)
-    }
 
     function onCountReady(path, count) {
       root.receiveCount(path, count)

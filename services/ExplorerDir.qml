@@ -6,7 +6,6 @@ import Quickshell.Io
 Singleton {
   id: root
 
-  signal readReady(var owner, string role, string path, var entries, bool denied, int readMs, int buildMs)
   signal countReady(string path, int count)
   signal countsProgressed
   signal probeReady(string path, int count)
@@ -39,6 +38,8 @@ Singleton {
 
   property var probeQueue: []
   property bool probeBusy: false
+
+  property var headQueue: []
 
   function request(path, role, owner) {
     const active = root.activeJob
@@ -86,6 +87,57 @@ Singleton {
     root.pumpProbe()
   }
 
+  function requestHead(path, role, owner, count, reverse, hidden) {
+    root.headQueue = root.headQueue.filter(job => job.owner !== owner || job.role !== role)
+    root.headQueue.push({
+      path: path,
+      role: role,
+      owner: owner,
+      count: count,
+      reverse: reverse,
+      hidden: hidden
+    })
+    root.pumpHead()
+  }
+
+  function headCommand(job) {
+    const keyScript = "BEGIN { FS = OFS = \"\\t\" } { name = $2; if (hidden == \"0\" && substr(name, 1, 1) == \".\") { next } k = tolower(name); s = \"\"; while (match(k, /[0-9]+/)) { n = substr(k, RSTART, RLENGTH); sub(/^0+/, \"\", n); if (n == \"\") { n = \"0\" } if (length(n) < 12) { n = substr(\"000000000000\", 1, 12 - length(n)) n } s = s substr(k, 1, RSTART - 1) n; k = substr(k, RSTART + RLENGTH) } print ($1 == \"d\" ? \"0\" : \"1\"), s k, name }"
+    const statScript = "exec find -P \"$@\" -maxdepth 0 -printf '%y\\t%Y\\t%l\\t%s\\t%T@\\t%m\\t%U\\t%G\\t%f\\n'"
+    const script = "find -H \"$1\" -mindepth 1 -maxdepth 1 -printf '%Y\\t%f\\n' 2>/dev/null | LC_ALL=C.UTF-8 gawk -v hidden=\"$3\" \"$4\" | LC_ALL=C sort -t \"$(printf '\\t')\" -k1,1 -k2,2$5 -k3,3 | head -n \"$2\" | cut -f3 | sed 's|^|./|' | (cd \"$1\" && xargs -r -d '\\n' sh -c \"$6\" sh)"
+    return ["sh", "-c", script, "sh", job.path, String(job.count), job.hidden ? "1" : "0", keyScript, job.reverse ? "r" : "", statScript]
+  }
+
+  function pumpHead() {
+    if (headProc.job || root.headQueue.length === 0) {
+      return
+    }
+    const job = root.headQueue.shift()
+    headProc.job = job
+    headProc.command = root.headCommand(job)
+    headProc.running = true
+  }
+
+  function finishHead(text) {
+    const job = headProc.job
+    headProc.job = null
+    const entries = []
+    const size = text.length
+    let pos = 0
+    while (pos < size) {
+      let end = text.indexOf("\n", pos)
+      if (end < 0) {
+        end = size
+      }
+      const entry = end > pos ? root.entryAt(text, pos, end) : null
+      if (entry) {
+        entries.push(entry)
+      }
+      pos = end + 1
+    }
+    job.owner.receiveHead(job.role, job.path, entries)
+    root.pumpHead()
+  }
+
   function clearProbeQueue() {
     root.probeQueue = []
   }
@@ -112,7 +164,7 @@ Singleton {
 
   function finishRead(job, entries, denied, ms, buildMs) {
     root.activeJob = null
-    root.readReady(job.owner, job.role, job.path, entries, denied, ms, buildMs)
+    job.owner.receiveRead(job.path, entries, denied, ms, buildMs)
     root.readBusy = false
     root.pumpRead()
   }
@@ -239,6 +291,46 @@ Singleton {
     parseTimer.restart()
   }
 
+  function entryAt(text, pos, end) {
+    const t1 = text.indexOf("\t", pos)
+    const t2 = t1 < 0 ? -1 : text.indexOf("\t", t1 + 1)
+    const t3 = t2 < 0 ? -1 : text.indexOf("\t", t2 + 1)
+    const t4 = t3 < 0 ? -1 : text.indexOf("\t", t3 + 1)
+    const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
+    const t6 = t5 < 0 ? -1 : text.indexOf("\t", t5 + 1)
+    const t7 = t6 < 0 ? -1 : text.indexOf("\t", t6 + 1)
+    const t8 = t7 < 0 ? -1 : text.indexOf("\t", t7 + 1)
+    if (t8 >= 0 && t8 < end) {
+      const name = text.slice(t8 + 1, end)
+      const type = text.slice(pos, t1)
+      const linkTarget = text.slice(t2 + 1, t3)
+      const targetType = text.slice(t1 + 1, t2)
+      const isLink = type === "l"
+      const isDir = isLink ? targetType === "d" : type === "d"
+      const uid = parseInt(text.slice(t6 + 1, t7))
+      const gid = parseInt(text.slice(t7 + 1, t8))
+      const key = root.sortKey(name, isDir)
+      return {
+        name: name,
+        key: key,
+        isDir: isDir,
+        isLink: isLink,
+        broken: isLink && (targetType === "N" || targetType === "L"),
+        targetType: targetType,
+        linkTarget: linkTarget,
+        uid: uid,
+        gid: gid,
+        group: root.groupName(gid),
+        size: parseInt(text.slice(t3 + 1, t4)),
+        mtime: parseFloat(text.slice(t4 + 1, t5)),
+        mode: text.slice(t5 + 1, t6),
+        owner: root.ownerName(uid),
+        ext: root.extensionOf(name)
+      }
+    }
+    return null
+  }
+
   function parseChunk() {
     const text = root.parseText
     const entries = root.parseEntries
@@ -252,41 +344,9 @@ Singleton {
         end = size
       }
       if (end > pos) {
-        const t1 = text.indexOf("\t", pos)
-        const t2 = t1 < 0 ? -1 : text.indexOf("\t", t1 + 1)
-        const t3 = t2 < 0 ? -1 : text.indexOf("\t", t2 + 1)
-        const t4 = t3 < 0 ? -1 : text.indexOf("\t", t3 + 1)
-        const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
-        const t6 = t5 < 0 ? -1 : text.indexOf("\t", t5 + 1)
-        const t7 = t6 < 0 ? -1 : text.indexOf("\t", t6 + 1)
-        const t8 = t7 < 0 ? -1 : text.indexOf("\t", t7 + 1)
-        if (t8 >= 0 && t8 < end) {
-          const name = text.slice(t8 + 1, end)
-          const type = text.slice(pos, t1)
-          const linkTarget = text.slice(t2 + 1, t3)
-          const targetType = text.slice(t1 + 1, t2)
-          const isLink = type === "l"
-          const isDir = isLink ? targetType === "d" : type === "d"
-          const uid = parseInt(text.slice(t6 + 1, t7))
-          const gid = parseInt(text.slice(t7 + 1, t8))
-          const key = root.sortKey(name, isDir)
-          entries.push({
-            name: name,
-            key: key,
-            isDir: isDir,
-            isLink: isLink,
-            broken: isLink && (targetType === "N" || targetType === "L"),
-            targetType: targetType,
-            linkTarget: linkTarget,
-            uid: uid,
-            gid: gid,
-            group: root.groupName(gid),
-            size: parseInt(text.slice(t3 + 1, t4)),
-            mtime: parseFloat(text.slice(t4 + 1, t5)),
-            mode: text.slice(t5 + 1, t6),
-            owner: root.ownerName(uid),
-            ext: root.extensionOf(name)
-          })
+        const entry = root.entryAt(text, pos, end)
+        if (entry) {
+          entries.push(entry)
         }
       }
       pos = end + 1
@@ -459,6 +519,23 @@ Singleton {
       waitForEnd: true
     }
     onExited: code => root.finishCount(code, countOut.text)
+  }
+
+  Process {
+    id: headProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: headOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: root.finishHead(headOut.text)
   }
 
   Process {

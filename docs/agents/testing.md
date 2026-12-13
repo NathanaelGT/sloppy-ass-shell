@@ -234,8 +234,12 @@ Preloads settle ~150 ms after the cursor stops, so sleep ~1.5 s before reading
 `previews`. Live updates need a real change on disk in a directory the panel
 watches (`touch`, append, `mv`, `rm` in a temp directory), then ~2 s for the
 250 ms settle plus re-read; `ps` should show exactly one `inotifywait -m` while
-open and none after close. Directories over 20,000 items are not watched and
-show `previewReason: large-directory` instead of a preview (`/nix/store/.links`).
+open and none after close. Directories over 20,000 items are not watched; under the name sort their
+preview shows only the first rows (a sorted `find | gawk | sort | head` pass,
+no full read), under other sorts `previewReason: large-directory` instead
+(`/nix/store/.links`). Entering a directory probed over 5,000 items under the
+name sort shows those first rows (`count` = two viewports, `loading:true`)
+before the full listing replaces them with the cursor kept on the same name.
 Row icons come from the vendored theme under `assets/material-icons/`
 (regenerate with `tools/material-icons/vendor.py`); judge them with a `grim`
 crop, `explorerState` does not report them.

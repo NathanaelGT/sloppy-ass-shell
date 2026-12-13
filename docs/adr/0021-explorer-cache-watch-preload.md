@@ -54,8 +54,16 @@ no wrapping), and the pane's height is a whole number of lines; scrolling
 within four lines of the end loads 100 more, re-highlighting from the top so
 syntax state stays correct.
 
-A directory over 20,000 entries is not read for the preview column; the
-column shows a notice until it is entered. The read queue is released when a
+A directory over 20,000 entries is not read in full for the preview column.
+Under the name sort, a directory probed over 5,000 entries first gets a
+first-rows pass: one `find` of names and types, the same sort key computed in
+`gawk`, `sort`, `head` for two viewports, then a `find` stat of only those
+rows. It shows the opening screen in about 0.4 s for 100,000 entries, in the
+order the full listing will have, which then replaces it without moving the
+cursor off its name; for the preview of an over-20,000 directory it is all
+that is read. Other sorts still wait for the full read, and over 20,000 show
+a notice until entered. Read results reach the panel by a direct call instead
+of a signal, whose `var` conversion of 100,000 entries cost 0.6 s. The read queue is released when a
 read finishes, not when its sort does, and sort blobs are chunked below Qt's
 WorkerScript string limit (a 30 M-character key blob arrived as `undefined`).
 
@@ -72,4 +80,6 @@ name.
   cursor move defeats instant display.
 - Watch every preloaded directory: rejected — one inotify watch per neighbour
   for a gain only on rarely edited directories.
-- Reading the first N entries of a large directory: rejected in ADR 0020.
+- Reading the first N entries of a large directory in `readdir` order:
+  rejected in ADR 0020, since it is unsorted; the first-rows pass reads every
+  name and sorts outside the shell instead.
