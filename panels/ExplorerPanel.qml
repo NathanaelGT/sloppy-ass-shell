@@ -2857,6 +2857,7 @@ PanelBase {
           cursor: root.selected
           clickable: true
           highlightQuery: root.searchQuery
+          showLinkTarget: true
           linemode: root.linemode
           basePath: root.currentPath
           headerLabel: root.sortLabel()
@@ -3132,6 +3133,7 @@ PanelBase {
     property bool clickable: false
     property string emptyText: ""
     property string highlightQuery: ""
+    property bool showLinkTarget: false
     property string linemode: ""
     property string basePath: ""
     property string headerLabel: ""
@@ -3203,6 +3205,16 @@ PanelBase {
         hit = hay.indexOf(needle, position)
       }
       return out + column.escapeHtml(name.slice(position))
+    }
+
+    function linkSuffix(entry) {
+      if (!entry.isLink) {
+        return ""
+      }
+      if (!column.showLinkTarget || entry.linkTarget.length === 0) {
+        return " →"
+      }
+      return " <font color=\"" + Theme.overlay + "\">→ " + column.escapeHtml(entry.linkTarget) + "</font>"
     }
 
     function lineText(entry) {
@@ -3319,8 +3331,8 @@ PanelBase {
             anchors.right: bookmarkBadge.visible ? bookmarkBadge.left : (lineField.visible ? lineField.left : parent.right)
             anchors.rightMargin: lineField.visible || bookmarkBadge.visible ? Math.round(6 * Theme.scale) : Math.round(8 * Theme.scale)
             anchors.verticalCenter: parent.verticalCenter
-            text: rowItem.entry ? column.rowText(rowItem.entry.name) + (rowItem.entry.isLink ? " →" : "") : ""
-            textFormat: column.highlightQuery.length > 0 ? Text.StyledText : Text.PlainText
+            text: rowItem.entry ? column.rowText(rowItem.entry.name) + column.linkSuffix(rowItem.entry) : ""
+            textFormat: column.highlightQuery.length > 0 || column.showLinkTarget ? Text.StyledText : Text.PlainText
             color: root.entryColor(rowItem.entry)
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
