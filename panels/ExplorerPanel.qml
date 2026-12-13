@@ -3291,202 +3291,45 @@ PanelBase {
       }
     }
 
-    Rectangle {
-      id: bookmarkScrim
-
+    ModalListCard {
       anchors.fill: parent
       visible: root.bookmarkOpen
-      color: Qt.rgba(0, 0, 0, 0.55)
-
-      MouseArea {
-        anchors.fill: parent
+      title: "Bookmarks"
+      hint: "j/k move · J/K reorder · d delete · Esc close"
+      maxWidth: Math.round(560 * Theme.scale)
+      keyWidth: Math.round(28 * Theme.scale)
+      rowHeight: root.rowHeight
+      selection: root.bookmarkSelection
+      textElide: Text.ElideMiddle
+      entries: {
+        const out = []
+        const paths = Bookmarks.paths
+        for (let i = 0; i < Bookmarks.slotCount; i++) {
+          const slotPath = paths[i] || ""
+          out.push({
+            key: "F" + (i + 1),
+            text: slotPath.length > 0 ? slotPath : "Empty",
+            muted: slotPath.length === 0
+          })
+        }
+        return out
       }
     }
 
-    Rectangle {
-      id: bookmarkCard
-
-      anchors.centerIn: parent
-      visible: root.bookmarkOpen
-      width: Math.min(parent.width - Math.round(80 * Theme.scale), Math.round(560 * Theme.scale))
-      height: bookmarkBody.height + Math.round(24 * Theme.scale)
-      radius: Theme.rowRadius
-      color: Theme.surface
-      border.width: Math.round(1 * Theme.scale)
-      border.color: Theme.surfaceHigher
-
-      Column {
-        id: bookmarkBody
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Math.round(12 * Theme.scale)
-        spacing: Math.round(2 * Theme.scale)
-
-        Text {
-          width: parent.width
-          text: "Bookmarks"
-          color: Theme.text
-          font.family: Theme.fontFamily
-          font.pixelSize: Theme.fontSize
-          font.weight: Font.Medium
-        }
-
-        Text {
-          width: parent.width
-          text: "j/k move · J/K reorder · d delete · Esc close"
-          color: Theme.overlay
-          font.family: Theme.fontFamily
-          font.pixelSize: Theme.fontSizeSmall
-        }
-
-        Repeater {
-          model: Bookmarks.slotCount
-
-          delegate: Rectangle {
-            id: bookmarkRow
-
-            required property int index
-
-            readonly property string slotPath: Bookmarks.paths[index] || ""
-
-            width: bookmarkBody.width
-            height: root.rowHeight
-            radius: Theme.rowRadius
-            color: bookmarkRow.index === root.bookmarkSelection ? Theme.surfaceHigh : "transparent"
-
-            Text {
-              id: bookmarkNumber
-
-              anchors.left: parent.left
-              anchors.leftMargin: Math.round(10 * Theme.scale)
-              anchors.verticalCenter: parent.verticalCenter
-              width: Math.round(28 * Theme.scale)
-              text: "F" + (bookmarkRow.index + 1)
-              color: Theme.yellow
-              font.family: Theme.fontFamily
-              font.pixelSize: Theme.fontSizeSmall
-              font.weight: Font.Medium
-            }
-
-            Text {
-              anchors.left: bookmarkNumber.right
-              anchors.right: parent.right
-              anchors.rightMargin: Math.round(10 * Theme.scale)
-              anchors.verticalCenter: parent.verticalCenter
-              text: bookmarkRow.slotPath.length > 0 ? bookmarkRow.slotPath : "Empty"
-              color: bookmarkRow.slotPath.length > 0 ? Theme.text : Theme.overlay
-              font.family: Theme.fontFamily
-              font.pixelSize: Theme.fontSizeSmall
-              elide: Text.ElideMiddle
-            }
-          }
-        }
-      }
-    }
-
-    Rectangle {
-      id: actionScrim
-
+    ModalListCard {
       anchors.fill: parent
       visible: root.actionOpen
-      color: Qt.rgba(0, 0, 0, 0.55)
-
-      MouseArea {
-        anchors.fill: parent
-      }
-    }
-
-    Rectangle {
-      id: actionCard
-
-      anchors.centerIn: parent
-      visible: root.actionOpen
-      width: Math.min(parent.width - Math.round(80 * Theme.scale), Math.round(480 * Theme.scale))
-      height: actionBody.height + Math.round(24 * Theme.scale)
-      radius: Theme.rowRadius
-      color: Theme.surface
-      border.width: Math.round(1 * Theme.scale)
-      border.color: Theme.surfaceHigher
-
-      Column {
-        id: actionBody
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Math.round(12 * Theme.scale)
-        spacing: Math.round(2 * Theme.scale)
-
-        Text {
-          width: parent.width
-          text: "Path actions"
-          color: Theme.text
-          font.family: Theme.fontFamily
-          font.pixelSize: Theme.fontSize
-          font.weight: Font.Medium
-        }
-
-        Text {
-          width: parent.width
-          text: root.actionTarget()
-          color: Theme.subtext
-          font.family: Theme.fontFamily
-          font.pixelSize: Theme.fontSizeSmall
-          elide: Text.ElideMiddle
-        }
-
-        Text {
-          width: parent.width
-          text: "j/k move · Enter run · Esc close"
-          color: Theme.overlay
-          font.family: Theme.fontFamily
-          font.pixelSize: Theme.fontSizeSmall
-        }
-
-        Repeater {
-          model: root.pathActions
-
-          delegate: Rectangle {
-            id: actionRow
-
-            required property var modelData
-            required property int index
-
-            width: actionBody.width
-            height: root.rowHeight
-            radius: Theme.rowRadius
-            color: actionRow.index === root.actionSelection ? Theme.surfaceHigh : "transparent"
-
-            Text {
-              id: actionLetter
-
-              anchors.left: parent.left
-              anchors.leftMargin: Math.round(10 * Theme.scale)
-              anchors.verticalCenter: parent.verticalCenter
-              width: Math.round(24 * Theme.scale)
-              text: actionRow.modelData.letter
-              color: Theme.yellow
-              font.family: Theme.fontFamily
-              font.pixelSize: Theme.fontSizeSmall
-              font.weight: Font.Medium
-            }
-
-            Text {
-              anchors.left: actionLetter.right
-              anchors.right: parent.right
-              anchors.rightMargin: Math.round(10 * Theme.scale)
-              anchors.verticalCenter: parent.verticalCenter
-              text: actionRow.modelData.label
-              color: Theme.text
-              font.family: Theme.fontFamily
-              font.pixelSize: Theme.fontSizeSmall
-              elide: Text.ElideRight
-            }
-          }
-        }
-      }
+      title: "Path actions"
+      subtitle: root.actionTarget()
+      hint: "j/k move · Enter run · Esc close"
+      maxWidth: Math.round(480 * Theme.scale)
+      keyWidth: Math.round(24 * Theme.scale)
+      rowHeight: root.rowHeight
+      selection: root.actionSelection
+      entries: root.pathActions.map(action => ({
+            key: action.letter,
+            text: action.label
+          }))
     }
 
     Rectangle {
