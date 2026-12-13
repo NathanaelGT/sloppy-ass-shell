@@ -61,6 +61,18 @@ PanelBase {
   readonly property int tableCellHeight: Math.round(26 * Theme.scale)
   readonly property int tableCellPad: Math.round(8 * Theme.scale)
   readonly property var tableCellStops: root.tableRows.map((row, i) => i * root.tableCellHeight)
+  readonly property bool tablePinned: root.tableOpen !== null && root.tableOpen.columns.length > 1 && root.tableOpen.columns[0].pk > 0
+  readonly property int tablePinWidth: root.tablePinned ? root.tableColumnWidth(0) : 0
+  readonly property var tableOffsets: {
+    const out = []
+    let x = 0
+    const count = root.tableOpen ? root.tableOpen.columns.length : 0
+    for (let i = 0; i < count; i++) {
+      out.push(x)
+      x += root.tableColumnWidth(i)
+    }
+    return out
+  }
   property var currentAll: []
   property var parentAll: []
   property var previewAll: []
@@ -1815,6 +1827,14 @@ PanelBase {
     }
     root.tableFilter = tableFilterInput.text
     root.goTablePage(0)
+  }
+
+  function tableColumnWidth(index) {
+    return root.tableWidths[index] || Math.round(80 * Theme.scale)
+  }
+
+  function tableColumnX(index) {
+    return root.tablePinned && index === 0 ? tableGrid.contentX : (root.tableOffsets[index] || 0)
   }
 
   function numericColumn(column) {
@@ -4213,8 +4233,10 @@ PanelBase {
               height: root.tableCellHeight
               clip: true
 
-              Row {
+              Item {
                 x: -tableGrid.contentX
+                width: tableGrid.contentWidth
+                height: root.tableCellHeight
 
                 Repeater {
                   model: root.tableOpen ? root.tableOpen.columns : []
@@ -4225,10 +4247,12 @@ PanelBase {
                     required property var modelData
                     required property int index
 
-                    width: root.tableWidths[columnHead.index] || Math.round(80 * Theme.scale)
+                    x: root.tableColumnX(columnHead.index)
+                    z: root.tablePinned && columnHead.index === 0 ? 1 : 0
+                    width: root.tableColumnWidth(columnHead.index)
                     height: root.tableCellHeight
                     radius: Theme.rowRadius
-                    color: columnHeadArea.containsMouse ? Theme.surface : "transparent"
+                    color: columnHeadArea.containsMouse ? Theme.surface : (root.tablePinned && columnHead.index === 0 ? Theme.base : "transparent")
 
                     Text {
                       anchors.left: parent.left
@@ -4299,17 +4323,35 @@ PanelBase {
                   radius: Theme.rowRadius
                   color: gridRowArea.containsMouse ? Theme.surface : "transparent"
 
-                  Row {
-                    Repeater {
-                      model: gridRow.modelData
+                  Rectangle {
+                    x: tableGrid.contentX
+                    z: 1
+                    width: root.tablePinWidth
+                    height: parent.height
+                    visible: root.tablePinned
+                    radius: Theme.rowRadius
+                    color: gridRowArea.containsMouse ? Theme.surface : Theme.base
 
-                      delegate: Text {
-                        id: gridCell
+                    Rectangle {
+                      anchors.right: parent.right
+                      width: parent.radius
+                      height: parent.height
+                      color: parent.color
+                    }
+                  }
 
-                        required property var modelData
-                        required property int index
+                  Repeater {
+                    model: gridRow.modelData
 
-                        width: root.tableWidths[gridCell.index] || 0
+                    delegate: Text {
+                      id: gridCell
+
+                      required property var modelData
+                      required property int index
+
+                      x: root.tableColumnX(gridCell.index)
+                      z: root.tablePinned && gridCell.index === 0 ? 2 : 0
+                      width: root.tableWidths[gridCell.index] || 0
                         height: root.tableCellHeight
                         leftPadding: root.tableCellPad
                         rightPadding: root.tableCellPad
@@ -4323,7 +4365,6 @@ PanelBase {
                         elide: Text.ElideRight
                       }
                     }
-                  }
 
                   MouseArea {
                     id: gridRowArea
@@ -4357,6 +4398,15 @@ PanelBase {
                   root.wheelScroll(tableGridScroll, event)
                 }
               }
+            }
+
+            Rectangle {
+              x: previewPane.padding + root.tablePinWidth
+              anchors.top: tableColumns.top
+              anchors.bottom: tableGrid.bottom
+              width: 1
+              visible: root.tablePinned && tableGrid.contentX > 0
+              color: Theme.surfaceHigher
             }
 
             Text {
