@@ -111,6 +111,7 @@ PanelWindow {
   property bool exitCloseArmed: false
   property bool cardHovered: false
   property bool popupOpen: false
+  property bool captureEscape: false
   property bool dragActive: false
   readonly property bool exitCloseActive: open && dismissOnBackdrop && !root.dragActive
   readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive || root.scrollDriver.animating : false) || (root.typingActive && root.ownerFocused)
@@ -813,10 +814,10 @@ PanelWindow {
     anchors.fill: parent
     focus: root.autoFocusKeyCatcher
     Keys.onPressed: event => {
-      if (event.key === Qt.Key_Escape && !root.popupOpen) {
+      if (event.key === Qt.Key_Escape && !root.popupOpen && !root.captureEscape) {
         Panels.close()
         event.accepted = true
-      } else if (event.key === Qt.Key_Escape && root.popupOpen) {
+      } else if (event.key === Qt.Key_Escape && (root.popupOpen || root.captureEscape)) {
         root.keyPressed(event)
         if (!event.accepted) {
           Panels.close()

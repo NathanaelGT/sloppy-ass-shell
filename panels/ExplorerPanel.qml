@@ -19,6 +19,7 @@ PanelBase {
   forceKeyboard: root.open
   typingActive: root.searchOpen
   popupOpen: root.bookmarkOpen || root.actionOpen
+  captureEscape: root.previewKeys
   cancelItem: tableFilterInput.activeFocus ? tableFilterBox : null
   onCancelRequested: {
     root.applyTableFilter()
@@ -46,6 +47,11 @@ PanelBase {
   property var previewEntries: []
   property var previewTables: []
   property int tableHover: -1
+  property int tableSelection: 0
+  property int tableColumn: 0
+  property bool previewFocused: false
+  readonly property bool previewIsPdf: root.previewKind === "image" && root.previewImageSource === "thumb" && root.previewMime === "application/pdf"
+  readonly property bool previewKeys: root.previewFocused && (root.previewKind === "text" || root.previewKind === "sqlite" || root.previewIsPdf)
   readonly property int tableRowHeight: Math.round(40 * Theme.scale)
   readonly property var tableStops: root.previewTables.map((table, i) => i * root.tableRowHeight)
   property var tableOpen: null
@@ -66,6 +72,7 @@ PanelBase {
   readonly property bool tableCursor: root.tableOpen !== null && root.tableOpen.type !== "view" && (root.tableOpen.count < 0 || root.tableOpen.count >= root.tableCursorThreshold)
   readonly property int tableCellHeight: Math.round(26 * Theme.scale)
   readonly property int tableCellPad: Math.round(8 * Theme.scale)
+  readonly property int previewEdgeRows: 1000000000
   readonly property var tableCellStops: root.tableRows.map((row, i) => i * root.tableCellHeight)
   readonly property bool tablePinned: root.tableOpen !== null && root.tableOpen.columns.length > 1 && root.tableOpen.columns[0].pk > 0
   readonly property int tablePinWidth: root.tablePinned ? root.tableColumnWidth(0) : 0
@@ -90,6 +97,7 @@ PanelBase {
   property int previewTotalLines: -1
   readonly property int textCountBytes: 102400
   property bool loadingMoreText: false
+  property int textPendingLine: -1
   readonly property int textLineHeight: Math.ceil(textMetrics.height)
   readonly property int textVisibleLines: Math.max(1, Math.floor(previewPane.height / root.textLineHeight))
   readonly property int textBufferLines: 4
@@ -1195,6 +1203,7 @@ PanelBase {
     root.previewTotalLines = -1
     root.previewLineLimit = 0
     root.loadingMoreText = false
+    root.textPendingLine = -1
     root.previewError = ""
     root.previewReason = ""
     root.previewText = ""
@@ -1210,6 +1219,7 @@ PanelBase {
     root.previewEntries = []
     root.previewTables = []
     root.closeTable()
+    root.previewFocused = false
     root.previewAll = []
     root.previewPath = ""
     root.loadingPreview = false
@@ -1538,6 +1548,7 @@ PanelBase {
   }
 
   function clickRow(index) {
+    root.previewFocused = false
     root.selected = index
     currentColumn.reveal(index)
     root.flushPreview()
@@ -1718,6 +1729,8 @@ PanelBase {
       return
     }
     root.loadingMoreText = false
+    const pendingLine = root.textPendingLine
+    root.textPendingLine = -1
     if (code === 0) {
       root.previewKind = "text"
       root.previewLineCount = root.countLines(text)
@@ -1735,6 +1748,9 @@ PanelBase {
         text: root.previewText
       })
       root.loadMoreText()
+      if (pendingLine >= 0) {
+        root.scrollTextTo(pendingLine)
+      }
     } else if (root.previewKind === "text") {
       return
     } else {
@@ -1757,6 +1773,9 @@ PanelBase {
   function openTable(index) {
     root.tableOpen = root.previewTables[index]
     root.tableIndex = index
+    root.tableSelection = index
+    root.tableColumn = 0
+    root.previewFocused = true
     root.tableSort = -1
     root.tableDesc = false
     root.tableFilter = ""
@@ -1932,6 +1951,7 @@ PanelBase {
     root.previewKind = "sqlite"
     root.previewTables = tables
     root.tableHover = -1
+    root.tableSelection = 0
     tableScroll.snap()
     tableView.contentY = 0
   }
@@ -2210,10 +2230,10 @@ PanelBase {
     }
     if (root.previewKind === "sqlite" && root.previewTables.length > 0) {
       const hovered = root.tableHover >= 0 && root.tableHover < root.previewTables.length ? root.tableHover : Math.floor(tableView.contentY / root.tableRowHeight)
-      const row = root.tableOpen !== null ? root.tableIndex : hovered
+      const row = root.tableOpen !== null ? root.tableIndex : (root.previewKeys ? root.tableSelection : hovered)
       return (row + 1) + "/" + root.formatCount(root.previewTables.length)
     }
-    if (root.previewKind === "image" && root.previewImageSource === "thumb" && root.previewMime === "application/pdf" && pageView.height > 0) {
+    if (root.previewIsPdf && pageView.height > 0) {
       return (Math.floor(pageView.contentY / pageView.height + 0.5) + 1) + "/" + root.previewPages
     }
     return ""
@@ -2793,6 +2813,162 @@ PanelBase {
     return true
   }
 
+  function focusPreview() {
+    const entry = root.selectedEntry()
+    if (!entry || root.previewTarget !== root.childPath(root.currentPath, entry.name)) {
+      return false
+    }
+    root.previewFocused = true
+    if (!root.previewKeys) {
+      root.previewFocused = false
+      return false
+    }
+    if (root.previewKind === "sqlite" && root.tableOpen === null) {
+      root.tableSelection = Math.max(0, Math.min(root.previewTables.length - 1, Math.floor(tableView.contentY / root.tableRowHeight)))
+    }
+    return true
+  }
+
+  function scrollFlick(flick, driver, y) {
+    driver.snap()
+    flick.contentY = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), y))
+  }
+
+  function stepFlick(flick, driver, unit, rows) {
+    if (unit <= 0) {
+      return
+    }
+    root.scrollFlick(flick, driver, Math.round(flick.contentY / unit) * unit + rows * unit)
+  }
+
+  function moveTableSelection(delta) {
+    const count = root.previewTables.length
+    if (count === 0) {
+      return
+    }
+    root.tableSelection = Math.max(0, Math.min(count - 1, root.tableSelection + delta))
+    const top = root.tableSelection * root.tableRowHeight
+    if (top < tableView.contentY) {
+      root.scrollFlick(tableView, tableScroll, top)
+    } else if (top + root.tableRowHeight > tableView.contentY + tableView.height) {
+      root.scrollFlick(tableView, tableScroll, top + root.tableRowHeight - tableView.height)
+    }
+  }
+
+  function moveTableColumn(delta) {
+    const count = root.tableOpen.columns.length
+    root.tableColumn = Math.max(0, Math.min(count - 1, root.tableColumn + delta))
+    if (root.tablePinned && root.tableColumn === 0) {
+      return
+    }
+    const left = root.tableOffsets[root.tableColumn]
+    const right = left + root.tableColumnWidth(root.tableColumn)
+    let x = tableGrid.contentX
+    if (left < x + root.tablePinWidth) {
+      x = left - root.tablePinWidth
+    } else if (right > x + tableGrid.width) {
+      x = right - tableGrid.width
+    }
+    tableGrid.contentX = Math.max(0, Math.min(Math.max(0, tableGrid.contentWidth - tableGrid.width), x))
+  }
+
+  function scrollTextTo(line) {
+    const target = Math.max(0, Math.min(line, root.previewTotalLines > 0 ? root.previewTotalLines : root.previewLineLimit))
+    const wanted = target + root.textVisibleLines
+    if (wanted > root.previewLineLimit && root.previewLineCount >= root.previewLineLimit && !root.loadingMoreText) {
+      root.textPendingLine = target
+      root.loadingMoreText = true
+      ExplorerPreview.requestText(root.previewTarget, root.previewGeneration, false, root.previewTotalLines > 0 ? Math.min(root.previewTotalLines, wanted + root.textMoreLines) : wanted + root.textMoreLines)
+    }
+    root.scrollFlick(textPreview, textPreviewScroll, target * root.textLineHeight)
+  }
+
+  function movePreview(rows) {
+    root.textPendingLine = -1
+    if (root.tableOpen !== null) {
+      root.stepFlick(tableGrid, tableGridScroll, root.tableCellHeight, rows)
+    } else if (root.previewKind === "sqlite") {
+      root.moveTableSelection(rows)
+    } else if (root.previewKind === "text") {
+      root.scrollTextTo(Math.round(textPreview.contentY / root.textLineHeight) + rows)
+    } else {
+      root.stepFlick(pageView, pageScroll, pageView.height, rows)
+    }
+  }
+
+  function previewHalfPage() {
+    if (root.tableOpen !== null) {
+      return Math.max(1, Math.floor(tableGrid.height / root.tableCellHeight / 2))
+    }
+    if (root.previewKind === "sqlite") {
+      return Math.max(1, Math.floor(tableView.height / root.tableRowHeight / 2))
+    }
+    if (root.previewKind === "text") {
+      return Math.max(1, Math.floor(root.textVisibleLines / 2))
+    }
+    return 1
+  }
+
+  function handlePreviewKey(text, ctrl, key) {
+    const table = root.tableOpen !== null
+    const list = root.previewKind === "sqlite" && !table && root.previewTables.length > 0
+    if (key === Qt.Key_Escape) {
+      root.previewFocused = false
+    } else if (ctrl && key === Qt.Key_D) {
+      root.movePreview(root.previewHalfPage())
+    } else if (ctrl && key === Qt.Key_U) {
+      root.movePreview(-root.previewHalfPage())
+    } else if (text === "g") {
+      if (root.motionPending) {
+        root.motionPending = false
+        root.movePreview(-root.previewEdgeRows)
+      } else {
+        root.motionPending = true
+      }
+    } else if (text === "G") {
+      root.movePreview(root.previewEdgeRows)
+    } else if (text === "j" || key === Qt.Key_Down) {
+      root.movePreview(1)
+    } else if (text === "k" || key === Qt.Key_Up) {
+      root.movePreview(-1)
+    } else if (text === "h" || key === Qt.Key_Left) {
+      if (table && root.tableColumn > 0) {
+        root.moveTableColumn(-1)
+      } else if (table) {
+        root.closeTable()
+      } else {
+        root.previewFocused = false
+      }
+    } else if (text === "l" || key === Qt.Key_Right) {
+      if (table) {
+        root.moveTableColumn(1)
+      } else if (list) {
+        root.openTable(root.tableSelection)
+      }
+    } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      if (list) {
+        root.openTable(root.tableSelection)
+      }
+    } else if (table && text === "s") {
+      root.sortTable(root.tableColumn)
+    } else if (table && text === "[") {
+      if (root.tablePage > 0) {
+        root.goTablePage(root.tablePage - 1)
+      }
+    } else if (table && text === "]") {
+      if (root.tableHasMore) {
+        root.goTablePage(root.tablePage + 1)
+      }
+    } else if (table && text === "/") {
+      tableFilterInput.forceActiveFocus()
+    } else if (text === "q") {
+      Panels.close()
+    } else {
+      return false
+    }
+    return true
+  }
+
   function goParent() {
     if (root.closeTable()) {
       return true
@@ -2978,6 +3154,9 @@ PanelBase {
     if (root.motionPending && text !== "g") {
       root.clearMotion()
     }
+    if (root.previewKeys) {
+      return root.handlePreviewKey(text, ctrl, key)
+    }
     if (root.pendingPrefix.length > 0) {
       const prefix = root.pendingPrefix
       root.pendingPrefix = ""
@@ -3005,7 +3184,9 @@ PanelBase {
     } else if (text === "k" || key === Qt.Key_Up) {
       root.moveSelection(-1)
     } else if (text === "l" || key === Qt.Key_Right) {
-      root.enterSelected()
+      if (!root.enterSelected()) {
+        root.focusPreview()
+      }
     } else if (text === "h" || key === Qt.Key_Left) {
       root.goParent()
     } else if (text === "~") {
@@ -3147,6 +3328,8 @@ PanelBase {
       },
       previewTables: root.previewTables,
       tableHover: root.tableHover,
+      previewFocused: root.previewKeys,
+      tableSelection: root.tableSelection,
       table: root.tableOpen === null ? null : {
         name: root.tableOpen.name,
         page: root.tablePage,
@@ -3161,6 +3344,7 @@ PanelBase {
         range: root.tableRangeText(),
         rows: root.tableRows.map(row => row.map(cell => cell.text)),
         widths: root.tableWidths,
+        column: root.tableColumn,
         contentX: Math.round(tableGrid.contentX)
       },
       previewPages: root.previewPages,
@@ -3871,7 +4055,7 @@ PanelBase {
         Rectangle {
           width: 1
           height: parent.height
-          color: Theme.surfaceHigher
+          color: root.previewKeys ? Theme.primary : Theme.surfaceHigher
         }
 
         Item {
@@ -4043,7 +4227,7 @@ PanelBase {
                   anchors.leftMargin: previewPane.padding
                   anchors.rightMargin: Math.round(2 * Theme.scale)
                   radius: Theme.rowRadius
-                  color: tableHoverArea.containsMouse ? Theme.surface : "transparent"
+                  color: tableHoverArea.containsMouse || (root.previewKeys && root.tableSelection === tableRow.index) ? Theme.surface : "transparent"
                 }
 
                 Text {
@@ -4198,6 +4382,9 @@ PanelBase {
                     if (text.length > 0) {
                       text = ""
                       root.applyTableFilter()
+                    } else if (root.previewKeys) {
+                      root.focusKeyCatcher()
+                      root.disarmExitClose()
                     } else {
                       Panels.close()
                     }
@@ -4259,7 +4446,7 @@ PanelBase {
                     width: root.tableColumnWidth(columnHead.index)
                     height: root.tableCellHeight
                     radius: Theme.rowRadius
-                    color: columnHeadArea.containsMouse ? Theme.surface : (root.tablePinned && columnHead.index === 0 ? Theme.base : "transparent")
+                    color: root.previewKeys && root.tableColumn === columnHead.index ? Theme.surfaceHigh : (columnHeadArea.containsMouse ? Theme.surface : (root.tablePinned && columnHead.index === 0 ? Theme.base : "transparent"))
 
                     Text {
                       anchors.left: parent.left
