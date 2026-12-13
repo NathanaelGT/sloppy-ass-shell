@@ -51,7 +51,8 @@ if [ ! -d "$root" ]; then
     fi
   done
   [ -n "$offset" ] || exit 0
-  scratch="$(mktemp -d)"
+  mkdir -p /tmp/quickshell
+  scratch="$(mktemp -d -p /tmp/quickshell)"
   root="$scratch"
   "$unsquashfs_bin" -q -d "$scratch" -o "$offset" "$src" .DirIcon '*.desktop' >/dev/null 2>&1
 fi

@@ -194,14 +194,14 @@ Singleton {
       }
     }
     root.shotSeq += 1
-    const path = "/tmp/opencode/test-shot-" + root.shotSeq + ".png"
+    const path = "/tmp/quickshell/test-shot-" + root.shotSeq + ".png"
     root.shotResult = {
       done: false,
       exitCode: -1,
       path: path,
       error: ""
     }
-    shotProc.command = ["/etc/profiles/per-user/nathanaelgt/bin/grim", "-g", Math.round(rect.x) + "," + Math.round(rect.y) + " " + Math.round(rect.width) + "x" + Math.round(rect.height), path]
+    shotProc.command = ["sh", "-c", "mkdir -p /tmp/quickshell && exec /etc/profiles/per-user/nathanaelgt/bin/grim -g \"$1\" \"$2\"", "sh", Math.round(rect.x) + "," + Math.round(rect.y) + " " + Math.round(rect.width) + "x" + Math.round(rect.height), path]
     shotProc.running = true
     return {
       done: false,

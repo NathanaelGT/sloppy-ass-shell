@@ -50,7 +50,7 @@ Singleton {
 
   readonly property var bannerGroup: bannerGroupList()
 
-  readonly property string imageTmpDir: "/tmp/quickshell-notif-img"
+  readonly property string imageTmpDir: "/tmp/quickshell/notif-img"
   readonly property string soundDir: "/run/current-system/sw/share/sounds/freedesktop/stereo/"
   property int imageSeq: 0
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-tmp=$(mktemp -d) || exit 0
+mkdir -p /tmp/quickshell
+tmp=$(mktemp -d -p /tmp/quickshell) || exit 0
 trap 'rm -rf "$tmp"' EXIT
 up=$(cut -d ' ' -f1 /proc/uptime 2>/dev/null)
 t1=$tmp/c

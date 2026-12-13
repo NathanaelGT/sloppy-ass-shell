@@ -33,7 +33,7 @@ Singleton {
   property real clearStamp: 0
   property string lastError: ""
 
-  readonly property string imageTmpDir: "/tmp/quickshell-notif-img"
+  readonly property string imageTmpDir: "/tmp/quickshell/notif-img"
   readonly property int busyTimeoutMs: 3000
 
   function sqlText(s) {
@@ -342,7 +342,7 @@ Singleton {
   }
 
   function avatarPathFor(entry) {
-    return "/tmp/quickshell-notif-img/avatar-" + keyHash(chatKeyOf(entry)) + ".png"
+    return root.imageTmpDir + "/avatar-" + keyHash(chatKeyOf(entry)) + ".png"
   }
 
   function keyHash(s) {
@@ -379,7 +379,7 @@ Singleton {
     reserved[id] = ""
     imageUrls = reserved
     const avatar = entry.imageKind === "avatar"
-    const dst = avatar ? avatarPathFor(entry) : "/tmp/quickshell-notif-img/hist-" + id + ".png"
+    const dst = avatar ? avatarPathFor(entry) : root.imageTmpDir + "/hist-" + id + ".png"
     const sql = avatar ? "SELECT writefile(" + sqlText(dst) + ", image) AS n FROM avatars WHERE key=" + sqlText(chatKeyOf(entry)) + " AND length(image) <= " + root.maxImageBytes : "SELECT writefile(" + sqlText(dst) + ", image) AS n FROM notifications WHERE id=" + id + " AND image IS NOT NULL AND length(image) <= " + root.maxImageBytes
     run([sqlite, "-json", dbPath, sql], (code, out) => {
       let ok = false
