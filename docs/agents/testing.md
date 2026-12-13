@@ -73,7 +73,11 @@ double-click have no driver seam and are audible.
 ## Explorer
 
 Opens at `~/dev`; one `find` pass per directory, sorted in JS, rendered as a
-virtualized visible-row slice. Symlinks are followed for classification
+virtualized visible-row slice. The directory engine behind these seams — the read
+queue, chunked parse, `/etc/passwd` + `/etc/group` + `/proc/self/status` maps, the
+bounded `stat -L` link pass and the visible-count queue — is
+`services/ExplorerDir.qml`; the panel keeps its cache, sort and staleness policy.
+Symlinks are followed for classification
 (`find -H` on the starting point, `%Y` for each child's target type), so a
 symlink to a directory counts as a directory; `explorerState` reports the
 selected row's `selectedIsLink`, `selectedBroken`, `selectedUnreadable` and

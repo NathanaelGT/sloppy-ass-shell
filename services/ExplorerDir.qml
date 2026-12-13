@@ -1,0 +1,446 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+  id: root
+
+  signal readReady(var owner, string role, string path, var entries, bool denied, int readMs, int buildMs)
+  signal countReady(string path, int count)
+  signal countsProgressed
+
+  readonly property string padZeros: "000000000000"
+  readonly property int linkTargetChunkSize: 1000
+  readonly property int countQueueLimit: 64
+
+  property var userNames: ({})
+  property var groupNames: ({})
+  property var selfGids: []
+  property int selfUid: -1
+
+  property var readQueue: []
+  property bool readBusy: false
+  property real readStarted: 0
+  property real parseStart: 0
+  property var parseJob: null
+  property string parseText: ""
+  property int parsePos: 0
+  property var parseEntries: []
+  property bool parseDenied: false
+  property int parseReadMs: 0
+  property var linkJob: null
+
+  property var countQueue: []
+  property bool countBusy: false
+
+  function request(path, role, owner) {
+    for (let i = 0; i < root.readQueue.length; i++) {
+      if (root.readQueue[i].owner === owner && root.readQueue[i].path === path && root.readQueue[i].role === role) {
+        return
+      }
+    }
+    root.readQueue.push({
+      path: path,
+      role: role,
+      owner: owner
+    })
+    root.pumpRead()
+  }
+
+  function clearReadQueue() {
+    root.readQueue = []
+  }
+
+  function readDone() {
+    root.readBusy = false
+    root.pumpRead()
+  }
+
+  function pumpRead() {
+    if (root.readBusy || root.readQueue.length === 0) {
+      return
+    }
+    const job = root.readQueue.shift()
+    root.readBusy = true
+    root.readStarted = Date.now()
+    readProc.job = job
+    readProc.command = root.findCommand(job.path)
+    readProc.running = true
+  }
+
+  function findCommand(path) {
+    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%G\t%f\n"]
+  }
+
+  function sortKey(name, isDir) {
+    const lower = name.toLowerCase()
+    const padded = lower.replace(/[0-9]+/g, digits => {
+      const number = digits.replace(/^0+/, "") || "0"
+      if (number.length >= root.padZeros.length) {
+        return number
+      }
+      return root.padZeros.slice(0, root.padZeros.length - number.length) + number
+    })
+    return (isDir ? "0" : "1") + padded
+  }
+
+  function extensionOf(name) {
+    const cut = name.lastIndexOf(".")
+    return cut < 0 ? "" : name.slice(cut + 1).toLowerCase()
+  }
+
+  function baseName(path) {
+    if (!path || path === "/") {
+      return "/"
+    }
+    return path.slice(path.lastIndexOf("/") + 1)
+  }
+
+  function childPath(path, name) {
+    return path === "/" ? "/" + name : path + "/" + name
+  }
+
+  function ownerName(uid) {
+    return root.userNames[uid] || uid
+  }
+
+  function groupName(gid) {
+    return root.groupNames[gid] || gid
+  }
+
+  function parsePasswd(text) {
+    const names = {}
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      const parts = lines[i].split(":")
+      if (parts.length >= 3 && parts[0].length > 0) {
+        names[parts[2]] = parts[0]
+      }
+    }
+    root.userNames = names
+  }
+
+  function parseGroup(text) {
+    const names = {}
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      const parts = lines[i].split(":")
+      if (parts.length >= 3 && parts[0].length > 0) {
+        names[parts[2]] = parts[0]
+      }
+    }
+    root.groupNames = names
+  }
+
+  function parseSelfStatus(text) {
+    const lines = text.split("\n")
+    const gids = []
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf("Uid:") === 0) {
+        const parts = lines[i].split(/\s+/)
+        if (parts.length >= 3) {
+          root.selfUid = parseInt(parts[2])
+        }
+      } else if (lines[i].indexOf("Gid:") === 0) {
+        const parts = lines[i].split(/\s+/)
+        if (parts.length >= 4) {
+          gids.push(parseInt(parts[3]))
+        }
+      } else if (lines[i].indexOf("Groups:") === 0) {
+        const parts = lines[i].slice(7).trim().split(/\s+/)
+        for (let j = 0; j < parts.length; j++) {
+          const gid = parseInt(parts[j])
+          if (!isNaN(gid)) {
+            gids.push(gid)
+          }
+        }
+      }
+    }
+    root.selfGids = gids
+  }
+
+  function beginParse(job, text, denied, ms) {
+    root.parseJob = job
+    root.parseText = text
+    root.parsePos = 0
+    root.parseEntries = []
+    root.parseDenied = denied
+    root.parseReadMs = ms
+    root.parseStart = Date.now()
+    parseTimer.restart()
+  }
+
+  function parseChunk() {
+    const text = root.parseText
+    const entries = root.parseEntries
+    const size = text.length
+    const tickStart = Date.now()
+    let lines = 0
+    let pos = root.parsePos
+    while (pos < size) {
+      let end = text.indexOf("\n", pos)
+      if (end < 0) {
+        end = size
+      }
+      if (end > pos) {
+        const t1 = text.indexOf("\t", pos)
+        const t2 = t1 < 0 ? -1 : text.indexOf("\t", t1 + 1)
+        const t3 = t2 < 0 ? -1 : text.indexOf("\t", t2 + 1)
+        const t4 = t3 < 0 ? -1 : text.indexOf("\t", t3 + 1)
+        const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
+        const t6 = t5 < 0 ? -1 : text.indexOf("\t", t5 + 1)
+        const t7 = t6 < 0 ? -1 : text.indexOf("\t", t6 + 1)
+        const t8 = t7 < 0 ? -1 : text.indexOf("\t", t7 + 1)
+        if (t8 >= 0 && t8 < end) {
+          const name = text.slice(t8 + 1, end)
+          const type = text.slice(pos, t1)
+          const linkTarget = text.slice(t2 + 1, t3)
+          const targetType = text.slice(t1 + 1, t2)
+          const isLink = type === "l"
+          const isDir = isLink ? targetType === "d" : type === "d"
+          const uid = parseInt(text.slice(t6 + 1, t7))
+          const gid = parseInt(text.slice(t7 + 1, t8))
+          const key = root.sortKey(name, isDir)
+          entries.push({
+            name: name,
+            key: key,
+            isDir: isDir,
+            isLink: isLink,
+            broken: isLink && (targetType === "N" || targetType === "L"),
+            targetType: targetType,
+            linkTarget: linkTarget,
+            uid: uid,
+            gid: gid,
+            group: root.groupName(gid),
+            size: parseInt(text.slice(t3 + 1, t4)),
+            mtime: parseFloat(text.slice(t4 + 1, t5)),
+            mode: text.slice(t5 + 1, t6),
+            owner: root.ownerName(uid),
+            ext: root.extensionOf(name)
+          })
+        }
+      }
+      pos = end + 1
+      lines += 1
+      if (lines >= 2048 && Date.now() - tickStart > 10) {
+        break
+      }
+    }
+    root.parsePos = pos
+    if (pos < size) {
+      parseTimer.restart()
+      return
+    }
+    const buildMs = Date.now() - root.parseStart
+    const job = root.parseJob
+    const denied = root.parseDenied
+    const ms = root.parseReadMs
+    root.parseText = ""
+    root.parseJob = null
+    root.parseEntries = []
+    root.finishParse(job, entries, denied, ms, buildMs)
+  }
+
+  function finishParse(job, entries, denied, ms, buildMs) {
+    const paths = []
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      if (entry.isLink && !entry.broken && entry.targetType === "d") {
+        paths.push(root.childPath(job.path, entry.name))
+      }
+    }
+    if (paths.length === 0) {
+      root.readReady(job.owner, job.role, job.path, entries, denied, ms, buildMs)
+      return
+    }
+    root.linkJob = {
+      job: job,
+      entries: entries,
+      denied: denied,
+      ms: ms,
+      buildMs: buildMs,
+      paths: paths,
+      pos: 0
+    }
+    root.runLinkChunk()
+  }
+
+  function runLinkChunk() {
+    const pending = root.linkJob
+    if (!pending) {
+      return
+    }
+    if (pending.pos >= pending.paths.length) {
+      root.linkJob = null
+      root.readReady(pending.job.owner, pending.job.role, pending.job.path, pending.entries, pending.denied, pending.ms, pending.buildMs)
+      return
+    }
+    const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
+    pending.pos += chunk.length
+    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%n", "--"].concat(chunk)
+    statProc.running = true
+  }
+
+  function applyLinkTargets(entries, text) {
+    const targets = {}
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (line.length === 0) {
+        continue
+      }
+      const t1 = line.indexOf("\t")
+      const t2 = t1 < 0 ? -1 : line.indexOf("\t", t1 + 1)
+      const t3 = t2 < 0 ? -1 : line.indexOf("\t", t2 + 1)
+      if (t3 < 0) {
+        continue
+      }
+      const name = line.slice(t3 + 1)
+      targets[root.baseName(name)] = {
+        mode: line.slice(0, t1),
+        uid: parseInt(line.slice(t1 + 1, t2)),
+        gid: parseInt(line.slice(t2 + 1, t3))
+      }
+    }
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      const target = targets[entry.name]
+      if (entry.isLink && !entry.broken && target) {
+        entry.targetMode = target.mode
+        entry.targetUid = target.uid
+        entry.targetGid = target.gid
+      }
+    }
+  }
+
+  function finishLinkPass(text) {
+    const pending = root.linkJob
+    if (!pending) {
+      return
+    }
+    root.applyLinkTargets(pending.entries, text)
+    root.runLinkChunk()
+  }
+
+  function requestCounts(paths) {
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i]
+      if (root.countQueue.indexOf(path) >= 0) {
+        continue
+      }
+      if (root.countQueue.length >= root.countQueueLimit) {
+        break
+      }
+      root.countQueue.push(path)
+    }
+    root.pumpCount()
+  }
+
+  function clearCountQueue() {
+    root.countQueue = []
+  }
+
+  function pumpCount() {
+    if (root.countBusy || root.countQueue.length === 0) {
+      return
+    }
+    const path = root.countQueue.shift()
+    root.countBusy = true
+    countProc.job = path
+    countProc.command = ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."]
+    countProc.running = true
+  }
+
+  function finishCount(code, text) {
+    const path = countProc.job
+    countProc.job = ""
+    root.countBusy = false
+    if (path) {
+      root.countReady(path, code === 0 ? text.length : -1)
+    }
+    root.countsProgressed()
+  }
+
+  Timer {
+    id: parseTimer
+
+    interval: 0
+    running: false
+    onTriggered: root.parseChunk()
+  }
+
+  Process {
+    id: countProc
+
+    property string job: ""
+
+    running: false
+    stdout: StdioCollector {
+      id: countOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => root.finishCount(code, countOut.text)
+  }
+
+  Process {
+    id: readProc
+
+    property var job: null
+
+    running: false
+    stdout: StdioCollector {
+      id: readOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => {
+      const job = readProc.job
+      const ms = Date.now() - root.readStarted
+      root.beginParse(job, readOut.text, code !== 0, ms)
+    }
+  }
+
+  Process {
+    id: statProc
+
+    running: false
+    stdout: StdioCollector {
+      id: statOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: root.finishLinkPass(statOut.text)
+  }
+
+  FileView {
+    path: "/etc/passwd"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.parsePasswd(text())
+  }
+
+  FileView {
+    path: "/etc/group"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.parseGroup(text())
+  }
+
+  FileView {
+    path: "/proc/self/status"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.parseSelfStatus(text())
+  }
+}

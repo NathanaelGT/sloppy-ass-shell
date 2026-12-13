@@ -24,8 +24,6 @@ PanelBase {
   readonly property string homeRoot: Quickshell.env("HOME") || ""
   readonly property string startDir: root.homeRoot + "/dev"
   readonly property int rowHeight: Math.round(24 * Theme.scale)
-  readonly property string padZeros: "000000000000"
-  readonly property int linkTargetChunkSize: 1000
 
   property string currentPath: ""
   property var currentEntries: []
@@ -68,28 +66,13 @@ PanelBase {
   property string previousPath: ""
   property bool motionPending: false
   property var cache: ({})
-  property var readQueue: []
-  property bool readBusy: false
-  property real readStarted: 0
   property int lastReadMs: 0
-  property real parseStart: 0
   property int buildMs: 0
   property int sortMs: 0
   property var sortRequests: ({})
   property int sortSeq: 0
   property int sortToken: 0
   property var sortGroup: null
-  property var parseJob: null
-  property var linkJob: null
-  property string parseText: ""
-  property int parsePos: 0
-  property var parseEntries: []
-  property bool parseDenied: false
-  property int parseReadMs: 0
-  property var userNames: ({})
-  property var groupNames: ({})
-  property var selfGids: []
-  property int selfUid: -1
   property bool searchOpen: false
   property string searchDraft: ""
   property string searchCommitted: ""
@@ -160,8 +143,6 @@ PanelBase {
   property string flashText: ""
   property string dragPath: ""
   property var countCache: ({})
-  property var countQueue: []
-  property bool countBusy: false
   property SmoothScroll activeScroll: null
 
   function sortDescending() {
@@ -500,255 +481,6 @@ PanelBase {
     root.requestVisibleCounts()
   }
 
-  function sortKey(name, isDir) {
-    const lower = name.toLowerCase()
-    const padded = lower.replace(/[0-9]+/g, digits => {
-      const number = digits.replace(/^0+/, "") || "0"
-      if (number.length >= root.padZeros.length) {
-        return number
-      }
-      return root.padZeros.slice(0, root.padZeros.length - number.length) + number
-    })
-    return (isDir ? "0" : "1") + padded
-  }
-
-  function beginParse(job, text, denied, ms) {
-    root.parseJob = job
-    root.parseText = text
-    root.parsePos = 0
-    root.parseEntries = []
-    root.parseDenied = denied
-    root.parseReadMs = ms
-    root.parseStart = Date.now()
-    parseTimer.restart()
-  }
-
-  function parseChunk() {
-    const text = root.parseText
-    const entries = root.parseEntries
-    const size = text.length
-    const tickStart = Date.now()
-    let lines = 0
-    let pos = root.parsePos
-    while (pos < size) {
-      let end = text.indexOf("\n", pos)
-      if (end < 0) {
-        end = size
-      }
-      if (end > pos) {
-        const t1 = text.indexOf("\t", pos)
-        const t2 = t1 < 0 ? -1 : text.indexOf("\t", t1 + 1)
-        const t3 = t2 < 0 ? -1 : text.indexOf("\t", t2 + 1)
-        const t4 = t3 < 0 ? -1 : text.indexOf("\t", t3 + 1)
-        const t5 = t4 < 0 ? -1 : text.indexOf("\t", t4 + 1)
-        const t6 = t5 < 0 ? -1 : text.indexOf("\t", t5 + 1)
-        const t7 = t6 < 0 ? -1 : text.indexOf("\t", t6 + 1)
-        const t8 = t7 < 0 ? -1 : text.indexOf("\t", t7 + 1)
-        if (t8 >= 0 && t8 < end) {
-          const name = text.slice(t8 + 1, end)
-          const type = text.slice(pos, t1)
-          const linkTarget = text.slice(t2 + 1, t3)
-          const targetType = text.slice(t1 + 1, t2)
-          const isLink = type === "l"
-          const isDir = isLink ? targetType === "d" : type === "d"
-          const uid = parseInt(text.slice(t6 + 1, t7))
-          const gid = parseInt(text.slice(t7 + 1, t8))
-          const key = root.sortKey(name, isDir)
-          entries.push({
-            name: name,
-            key: key,
-            isDir: isDir,
-            isLink: isLink,
-            broken: isLink && (targetType === "N" || targetType === "L"),
-            targetType: targetType,
-            linkTarget: linkTarget,
-            uid: uid,
-            gid: gid,
-            group: root.groupName(gid),
-            size: parseInt(text.slice(t3 + 1, t4)),
-            mtime: parseFloat(text.slice(t4 + 1, t5)),
-            mode: text.slice(t5 + 1, t6),
-            owner: root.ownerName(uid),
-            ext: root.extensionOf(name)
-          })
-        }
-      }
-      pos = end + 1
-      lines += 1
-      if (lines >= 2048 && Date.now() - tickStart > 10) {
-        break
-      }
-    }
-    root.parsePos = pos
-    if (pos < size) {
-      parseTimer.restart()
-      return
-    }
-    root.buildMs = Date.now() - root.parseStart
-    const job = root.parseJob
-    const denied = root.parseDenied
-    const ms = root.parseReadMs
-    const field = root.sortField
-    const reverse = root.sortReverse
-    root.parseText = ""
-    root.parseJob = null
-    root.parseEntries = []
-    const holder = {
-      source: entries,
-      pack: null
-    }
-    const sortStart = Date.now()
-    root.requestSort(entries, field, reverse, holder, sorted => {
-      root.sortMs = Date.now() - sortStart
-      root.finishParse(job, sorted, denied, ms, field, reverse, holder)
-    })
-  }
-
-  function finishParse(job, entries, denied, ms, field, reverse, holder) {
-    const paths = []
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i]
-      if (entry.isLink && !entry.broken && entry.targetType === "d") {
-        paths.push(root.childPath(job.path, entry.name))
-      }
-    }
-    if (paths.length === 0) {
-      root.finishRead(job, entries, denied, ms, field, reverse, holder)
-      return
-    }
-    root.linkJob = {
-      job: job,
-      entries: entries,
-      denied: denied,
-      ms: ms,
-      field: field,
-      reverse: reverse,
-      holder: holder,
-      paths: paths,
-      pos: 0
-    }
-    root.runLinkChunk()
-  }
-
-  function runLinkChunk() {
-    const pending = root.linkJob
-    if (!pending) {
-      return
-    }
-    if (pending.pos >= pending.paths.length) {
-      root.linkJob = null
-      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms, pending.field, pending.reverse, pending.holder)
-      return
-    }
-    const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
-    pending.pos += chunk.length
-    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%n", "--"].concat(chunk)
-    statProc.running = true
-  }
-
-  function applyLinkTargets(entries, text) {
-    const targets = {}
-    const lines = text.split("\n")
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      if (line.length === 0) {
-        continue
-      }
-      const t1 = line.indexOf("\t")
-      const t2 = t1 < 0 ? -1 : line.indexOf("\t", t1 + 1)
-      const t3 = t2 < 0 ? -1 : line.indexOf("\t", t2 + 1)
-      if (t3 < 0) {
-        continue
-      }
-      targets[root.baseName(line.slice(t3 + 1))] = {
-        mode: line.slice(0, t1),
-        uid: parseInt(line.slice(t1 + 1, t2)),
-        gid: parseInt(line.slice(t2 + 1, t3))
-      }
-    }
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i]
-      const target = targets[entry.name]
-      if (entry.isLink && !entry.broken && target) {
-        entry.targetMode = target.mode
-        entry.targetUid = target.uid
-        entry.targetGid = target.gid
-      }
-    }
-  }
-
-  function finishLinkPass(text) {
-    const pending = root.linkJob
-    if (!pending) {
-      return
-    }
-    root.applyLinkTargets(pending.entries, text)
-    root.runLinkChunk()
-  }
-
-  function findCommand(path) {
-    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%G\t%f\n"]
-  }
-
-  function ownerName(uid) {
-    return root.userNames[uid] || uid
-  }
-
-  function groupName(gid) {
-    return root.groupNames[gid] || gid
-  }
-
-  function parsePasswd(text) {
-    const names = {}
-    const lines = text.split("\n")
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split(":")
-      if (parts.length >= 3 && parts[0].length > 0) {
-        names[parts[2]] = parts[0]
-      }
-    }
-    root.userNames = names
-  }
-
-  function parseGroup(text) {
-    const names = {}
-    const lines = text.split("\n")
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split(":")
-      if (parts.length >= 3 && parts[0].length > 0) {
-        names[parts[2]] = parts[0]
-      }
-    }
-    root.groupNames = names
-  }
-
-  function parseSelfStatus(text) {
-    const lines = text.split("\n")
-    const gids = []
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].indexOf("Uid:") === 0) {
-        const parts = lines[i].split(/\s+/)
-        if (parts.length >= 3) {
-          root.selfUid = parseInt(parts[2])
-        }
-      } else if (lines[i].indexOf("Gid:") === 0) {
-        const parts = lines[i].split(/\s+/)
-        if (parts.length >= 4) {
-          gids.push(parseInt(parts[3]))
-        }
-      } else if (lines[i].indexOf("Groups:") === 0) {
-        const parts = lines[i].slice(7).trim().split(/\s+/)
-        for (let j = 0; j < parts.length; j++) {
-          const gid = parseInt(parts[j])
-          if (!isNaN(gid)) {
-            gids.push(gid)
-          }
-        }
-      }
-    }
-    root.selfGids = gids
-  }
-
   function entryPerms(entry) {
     if (entry.isLink && entry.targetMode !== undefined) {
       return {
@@ -770,17 +502,17 @@ PanelBase {
     if (isNaN(perm)) {
       return -1
     }
-    if (perms.uid === root.selfUid) {
+    if (perms.uid === ExplorerDir.selfUid) {
       return (perm >> 6) & 7
     }
-    if (root.selfGids.indexOf(perms.gid) >= 0) {
+    if (ExplorerDir.selfGids.indexOf(perms.gid) >= 0) {
       return (perm >> 3) & 7
     }
     return perm & 7
   }
 
   function isEntryReadable(entry) {
-    if (!entry || !entry.isDir || root.selfUid === 0 || root.selfUid < 0) {
+    if (!entry || !entry.isDir || ExplorerDir.selfUid === 0 || ExplorerDir.selfUid < 0) {
       return true
     }
     const bits = root.entryClassBits(entry)
@@ -913,7 +645,7 @@ PanelBase {
   function reset() {
     root.abandonSorts()
     root.cache = ({})
-    root.readQueue = []
+    ExplorerDir.clearReadQueue()
     root.currentEntries = []
     root.parentEntries = []
     root.currentAll = []
@@ -944,7 +676,7 @@ PanelBase {
     root.actionSelection = 0
     root.flashText = ""
     root.countCache = ({})
-    root.countQueue = []
+    ExplorerDir.clearCountQueue()
     root.clearSearch()
   }
 
@@ -955,7 +687,7 @@ PanelBase {
     root.invalidatePreview()
     root.selected = -1
     root.currentDenied = false
-    root.countQueue = []
+    ExplorerDir.clearCountQueue()
     root.loadCurrent("")
     root.loadParent()
   }
@@ -977,7 +709,7 @@ PanelBase {
     root.invalidatePreview()
     root.motionPending = false
     root.pendingPrefix = ""
-    root.countQueue = []
+    ExplorerDir.clearCountQueue()
     root.loadCurrent(selectName)
     root.loadParent()
   }
@@ -1531,7 +1263,7 @@ PanelBase {
       return false
     }
     root.linemode = mode
-    root.countQueue = []
+    ExplorerDir.clearCountQueue()
     if (mode === "size") {
       root.requestVisibleCounts()
     }
@@ -1757,49 +1489,28 @@ PanelBase {
     }
     const start = currentColumn.firstVisible
     const end = Math.min(root.currentEntries.length, start + currentColumn.visibleCount)
+    const paths = []
     for (let i = start; i < end; i++) {
       const entry = root.currentEntries[i]
       if (!entry || !entry.isDir || !root.isEntryReadable(entry)) {
         continue
       }
       const path = root.childPath(root.currentPath, entry.name)
-      if (root.countCache[path] !== undefined || root.countQueue.indexOf(path) >= 0) {
+      if (root.countCache[path] !== undefined) {
         continue
       }
-      if (root.countQueue.length >= 64) {
-        break
-      }
-      root.countQueue.push(path)
+      paths.push(path)
     }
-    root.pumpCount()
+    ExplorerDir.requestCounts(paths)
   }
 
-  function pumpCount() {
-    if (root.countBusy || root.countQueue.length === 0 || root.linemode !== "size") {
-      return
+  function receiveCount(path, count) {
+    const next = {}
+    for (const key in root.countCache) {
+      next[key] = root.countCache[key]
     }
-    const path = root.countQueue.shift()
-    root.countBusy = true
-    countProc.job = path
-    countProc.command = ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."]
-    countProc.running = true
-  }
-
-  function finishCount(code, text) {
-    const path = countProc.job
-    countProc.job = ""
-    root.countBusy = false
-    if (path) {
-      const next = {}
-      for (const key in root.countCache) {
-        next[key] = root.countCache[key]
-      }
-      next[path] = code === 0 ? text.length : -1
-      root.countCache = next
-    }
-    if (root.linemode === "size") {
-      root.requestVisibleCounts()
-    }
+    next[path] = count
+    root.countCache = next
   }
 
   function enqueueRead(path, role) {
@@ -1807,28 +1518,22 @@ PanelBase {
       root.deliver(role, path, root.cache[path])
       return
     }
-    for (let i = 0; i < root.readQueue.length; i++) {
-      if (root.readQueue[i].path === path && root.readQueue[i].role === role) {
-        return
-      }
-    }
-    root.readQueue.push({
-      path: path,
-      role: role
-    })
-    root.pumpRead()
+    ExplorerDir.request(path, role, root)
   }
 
-  function pumpRead() {
-    if (root.readBusy || root.readQueue.length === 0) {
-      return
+  function receiveRead(role, path, entries, denied, readMs, buildMs) {
+    root.buildMs = buildMs
+    const field = root.sortField
+    const reverse = root.sortReverse
+    const holder = {
+      source: entries,
+      pack: null
     }
-    const job = root.readQueue.shift()
-    root.readBusy = true
-    root.readStarted = Date.now()
-    readProc.job = job
-    readProc.command = root.findCommand(job.path)
-    readProc.running = true
+    const sortStart = Date.now()
+    root.requestSort(entries, field, reverse, holder, sorted => {
+      root.sortMs = Date.now() - sortStart
+      root.finishRead(role, path, sorted, denied, readMs, field, reverse, holder)
+    })
   }
 
   function deliver(role, path, listing) {
@@ -1838,13 +1543,7 @@ PanelBase {
     root.sortForDelivery(role, path, listing)
   }
 
-  function finishRead(job, entries, denied, ms, field, reverse, holder) {
-    root.readBusy = false
-    readProc.job = null
-    if (!job) {
-      root.pumpRead()
-      return
-    }
+  function finishRead(role, path, entries, denied, ms, field, reverse, holder) {
     const listing = {
       entries: entries,
       denied: denied,
@@ -1853,10 +1552,10 @@ PanelBase {
       source: holder ? holder.source : entries,
       pack: holder ? holder.pack : null
     }
-    root.cache[job.path] = listing
+    root.cache[path] = listing
     root.lastReadMs = ms
-    root.deliver(job.role, job.path, listing)
-    root.pumpRead()
+    root.deliver(role, path, listing)
+    ExplorerDir.readDone()
   }
 
   function moveSelection(delta) {
@@ -2519,6 +2218,25 @@ PanelBase {
     id: ansiText
   }
 
+  Connections {
+    target: ExplorerDir
+
+    function onReadReady(owner, role, path, entries, denied, readMs, buildMs) {
+      if (owner !== root) {
+        return
+      }
+      root.receiveRead(role, path, entries, denied, readMs, buildMs)
+    }
+
+    function onCountReady(path, count) {
+      root.receiveCount(path, count)
+    }
+
+    function onCountsProgressed() {
+      root.requestVisibleCounts()
+    }
+  }
+
   Timer {
     id: flashTimer
 
@@ -2533,14 +2251,6 @@ PanelBase {
     interval: 120
     running: false
     onTriggered: root.loadPreview()
-  }
-
-  Timer {
-    id: parseTimer
-
-    interval: 0
-    running: false
-    onTriggered: root.parseChunk()
   }
 
   Timer {
@@ -2584,23 +2294,6 @@ PanelBase {
   }
 
   Process {
-    id: countProc
-
-    property string job: ""
-
-    running: false
-    stdout: StdioCollector {
-      id: countOut
-
-      waitForEnd: true
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: code => root.finishCount(code, countOut.text)
-  }
-
-  Process {
     id: jumpProc
 
     property string job: ""
@@ -2613,42 +2306,6 @@ PanelBase {
       waitForEnd: true
     }
     onExited: code => root.finishBookmarkJump(code)
-  }
-
-  Process {
-    id: readProc
-
-    property var job: null
-
-    running: false
-    stdout: StdioCollector {
-      id: readOut
-
-      waitForEnd: true
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: code => {
-      const job = readProc.job
-      const ms = Date.now() - root.readStarted
-      root.beginParse(job, readOut.text, code !== 0, ms)
-    }
-  }
-
-  Process {
-    id: statProc
-
-    running: false
-    stdout: StdioCollector {
-      id: statOut
-
-      waitForEnd: true
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: root.finishLinkPass(statOut.text)
   }
 
   Process {
@@ -2701,27 +2358,6 @@ PanelBase {
       waitForEnd: true
     }
     onExited: code => root.finishImageConvert(code)
-  }
-
-  FileView {
-    path: "/etc/passwd"
-    watchChanges: false
-    printErrors: false
-    onLoaded: root.parsePasswd(text())
-  }
-
-  FileView {
-    path: "/etc/group"
-    watchChanges: false
-    printErrors: false
-    onLoaded: root.parseGroup(text())
-  }
-
-  FileView {
-    path: "/proc/self/status"
-    watchChanges: false
-    printErrors: false
-    onLoaded: root.parseSelfStatus(text())
   }
 
   overlayData: Item {
