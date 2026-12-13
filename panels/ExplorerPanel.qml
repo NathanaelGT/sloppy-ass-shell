@@ -1654,6 +1654,14 @@ PanelBase {
     }
   }
 
+  function tableColumnsText(table) {
+    const names = table.columns.map(column => {
+      const name = column.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      return column.pk > 0 ? "<font color=\"" + Theme.primary + "\">" + name + "</font>" : name
+    })
+    return (table.type === "view" ? "view · " : "") + names.join(", ")
+  }
+
   function showTables(tables) {
     root.previewKind = "sqlite"
     root.previewTables = tables
@@ -3665,6 +3673,8 @@ PanelBase {
                 height: root.tableRowHeight
 
                 Rectangle {
+                  id: tableCard
+
                   anchors.fill: parent
                   anchors.leftMargin: Math.round(2 * Theme.scale)
                   anchors.rightMargin: Math.round(2 * Theme.scale)
@@ -3705,7 +3715,8 @@ PanelBase {
                   anchors.right: parent.right
                   anchors.rightMargin: previewPane.padding
                   anchors.top: tableName.bottom
-                  text: (tableRow.modelData.type === "view" ? "view · " : "") + tableRow.modelData.columns
+                  text: root.tableColumnsText(tableRow.modelData)
+                  textFormat: Text.StyledText
                   color: Theme.overlay
                   font.family: Theme.fontFamily
                   font.pixelSize: Theme.fontSizeSmall

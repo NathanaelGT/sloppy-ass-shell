@@ -227,12 +227,22 @@ Singleton {
           type: fields[0],
           name: fields[1],
           count: parseInt(fields[2]),
-          columns: fields[3] || ""
+          withoutRowid: fields[3] === "1",
+          columns: root.parseColumns(fields[4])
         }
       }) : []
       root.sqliteReady(job.token, job.path, code, tables)
     }
     root.pumpJob()
+  }
+
+  function parseColumns(text) {
+    try {
+      const columns = JSON.parse(text)
+      return Array.isArray(columns) ? columns : []
+    } catch (error) {
+      return []
+    }
   }
 
   function tempPathFor(screenId) {
