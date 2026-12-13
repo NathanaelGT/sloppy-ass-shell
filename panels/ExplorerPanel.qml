@@ -45,6 +45,12 @@ PanelBase {
   property string previewTarget: ""
   property string previewMime: ""
   property int previewLineCount: 0
+  property int previewLineLimit: 0
+  property bool loadingMoreText: false
+  readonly property int textLineHeight: Math.ceil(textMetrics.height)
+  readonly property int textVisibleLines: Math.max(1, Math.floor((previewPane.height - 2 * previewPane.padding) / root.textLineHeight))
+  readonly property int textBufferLines: 4
+  readonly property int textMoreLines: 100
   property string previewError: ""
   property string previewReason: ""
   property string previewText: ""
@@ -1011,6 +1017,8 @@ PanelBase {
     root.previewTarget = ""
     root.previewMime = ""
     root.previewLineCount = 0
+    root.previewLineLimit = 0
+    root.loadingMoreText = false
     root.previewError = ""
     root.previewReason = ""
     root.previewText = ""
@@ -1082,7 +1090,9 @@ PanelBase {
     if (record.kind === "text") {
       root.previewKind = "text"
       root.previewLineCount = record.lineCount
+      root.previewLineLimit = record.lineLimit
       root.previewText = record.text
+      root.loadMoreText()
     } else if (record.kind === "image") {
       root.showNativeImage(path)
     } else if (record.kind === "pdf") {
@@ -1318,19 +1328,36 @@ PanelBase {
         error: ""
       })
     } else if (code === 0) {
-      ExplorerPreview.requestText(token.path, token, true)
+      ExplorerPreview.requestText(token.path, token, true, root.textFirstLines())
     }
   }
 
-  function finishPreloadText(token, code, text) {
+  function finishPreloadText(token, code, text, lines) {
     if (code === 0) {
       previewCache.put(token.path, token.entry, {
         kind: "text",
         mime: token.mime,
         lineCount: root.countLines(text),
+        lineLimit: lines,
         text: ansiText.toRich(text)
       })
     }
+  }
+
+  function textFirstLines() {
+    return root.textVisibleLines + root.textBufferLines
+  }
+
+  function loadMoreText() {
+    if (root.previewKind !== "text" || root.loadingMoreText || root.previewLineCount < root.previewLineLimit) {
+      return
+    }
+    const shown = Math.ceil((textPreview.contentY + textPreview.height) / root.textLineHeight)
+    if (root.previewLineLimit - shown >= root.textBufferLines) {
+      return
+    }
+    root.loadingMoreText = true
+    ExplorerPreview.requestText(root.previewTarget, root.previewGeneration, false, Math.max(root.previewLineLimit, shown) + root.textMoreLines)
   }
 
   function finishMime(token, path, code, text) {
@@ -1364,31 +1391,37 @@ PanelBase {
       })
       root.showNativeImage(path)
     } else if (code === 0 && root.isTextMime(root.previewMime)) {
-      ExplorerPreview.requestText(path, token)
+      ExplorerPreview.requestText(path, token, false, root.textFirstLines())
     } else {
       root.applyMeta(job, code === 0 ? "" : "Cannot read file type")
     }
   }
 
-  function finishText(token, path, code, text) {
+  function finishText(token, path, code, text, lines) {
     if (token && token.preload) {
-      root.finishPreloadText(token, code, text)
+      root.finishPreloadText(token, code, text, lines)
       return
     }
     const entry = root.previewEntry
     if (!entry || token !== root.previewGeneration || path !== root.previewTarget) {
       return
     }
+    root.loadingMoreText = false
     if (code === 0) {
       root.previewKind = "text"
       root.previewLineCount = root.countLines(text)
+      root.previewLineLimit = lines
       root.previewText = ansiText.toRich(text)
       previewCache.put(path, entry, {
         kind: "text",
         mime: root.previewMime,
         lineCount: root.previewLineCount,
+        lineLimit: lines,
         text: root.previewText
       })
+      root.loadMoreText()
+    } else if (root.previewKind === "text") {
+      return
     } else {
       root.applyMeta({
         path: path,
@@ -2417,6 +2450,11 @@ PanelBase {
       previewTarget: root.previewTarget,
       previewMime: root.previewMime,
       previewLineCount: root.previewLineCount,
+      previewLineLimit: root.previewLineLimit,
+      textVisibleLines: root.textVisibleLines,
+      textLineHeight: root.textLineHeight,
+      textBodyHeight: Math.round(textBody.height),
+      textContentY: Math.round(textPreview.contentY),
       previewPlaceholder: root.previewPlaceholder,
       previewError: root.previewError,
       previewReason: root.previewReason,
@@ -2723,8 +2761,8 @@ PanelBase {
       root.finishMime(token, path, code, text)
     }
 
-    function onTextReady(token, path, code, text) {
-      root.finishText(token, path, code, text)
+    function onTextReady(token, path, code, text, lines) {
+      root.finishText(token, path, code, text, lines)
     }
 
     function onPdfReady(token, path, code, text) {
@@ -3077,8 +3115,11 @@ PanelBase {
           Flickable {
             id: textPreview
 
-            anchors.fill: parent
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.margins: previewPane.padding
+            height: root.textVisibleLines * root.textLineHeight
             visible: root.previewKind === "text"
             contentWidth: width
             contentHeight: textBody.height
@@ -3086,6 +3127,7 @@ PanelBase {
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
             interactive: false
+            onContentYChanged: root.loadMoreText()
 
             TextEdit {
               id: textBody
@@ -3100,7 +3142,13 @@ PanelBase {
               color: Theme.text
               font.family: "Noto Sans Mono"
               font.pixelSize: Math.round(11 * Theme.scale)
-              wrapMode: TextEdit.Wrap
+              wrapMode: TextEdit.NoWrap
+            }
+
+            FontMetrics {
+              id: textMetrics
+
+              font: textBody.font
             }
           }
 

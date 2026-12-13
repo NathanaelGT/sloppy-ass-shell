@@ -7,9 +7,11 @@ Singleton {
   id: root
 
   signal mimeReady(var token, string path, int code, string text)
-  signal textReady(var token, string path, int code, string text)
+  signal textReady(var token, string path, int code, string text, int lines)
   signal pdfReady(var token, string path, int code, string text)
   signal convertReady(var token, string path, string tempPath, bool ok)
+
+  readonly property int lineChars: 400
 
   property var jobQueue: []
   property var pendingConvert: null
@@ -60,19 +62,24 @@ Singleton {
     return ["sh", "-c", script, "sh", path]
   }
 
+  function textCommand(path, lines) {
+    const script = "set -o pipefail; head -n \"$2\" -- \"$1\" | LC_ALL=C.UTF-8 gawk -v width=\"$3\" '{ print substr($0, 1, width) }' | bat --color=always --style=plain --theme 'Catppuccin Mocha' --file-name \"$1\""
+    return ["sh", "-c", script, "sh", path, String(lines), String(root.lineChars)]
+  }
+
   function requestMime(path, token, preload) {
     root.enqueue("mime", path, token, preload === true)
   }
 
-  function requestText(path, token, preload) {
-    root.enqueue("text", path, token, preload === true)
+  function requestText(path, token, preload, lines) {
+    root.enqueue("text", path, token, preload === true, lines)
   }
 
   function requestPdf(path, token, preload) {
     root.enqueue("pdf", path, token, preload === true)
   }
 
-  function enqueue(kind, path, token, preload) {
+  function enqueue(kind, path, token, preload, lines) {
     if (!preload) {
       root.jobQueue = root.jobQueue.filter(job => job.preload)
     }
@@ -80,7 +87,8 @@ Singleton {
       kind: kind,
       path: path,
       token: token,
-      preload: preload
+      preload: preload,
+      lines: lines || 0
     })
     root.pumpJob()
   }
@@ -133,7 +141,7 @@ Singleton {
     } else if (kind === "pdf") {
       proc.command = ["sh", "-c", "pdftoppm -png -f 1 -l 1 -singlefile -scale-to 1024 \"$1\" | base64 -w0", "sh", job.path]
     } else {
-      proc.command = ["bat", "--color=always", "--style=plain", "--theme", "Catppuccin Mocha", "--line-range", ":100", "--", job.path]
+      proc.command = root.textCommand(job.path, job.lines)
     }
     proc.running = true
   }
@@ -151,7 +159,7 @@ Singleton {
     const job = textProc.job
     textProc.job = null
     if (job) {
-      root.textReady(job.token, job.path, code, text)
+      root.textReady(job.token, job.path, code, text, job.lines)
     }
     root.pumpJob()
   }

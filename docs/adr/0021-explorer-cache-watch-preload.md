@@ -48,7 +48,11 @@ files are recognised by `grep -I`). While the cursor moves faster than one row
 per 220 ms the reach becomes 14 rows ahead and 1 behind, re-planned every
 40 ms. PDFs are previewed as an image of their first page only (`pdftoppm`
 piped through `base64`, up to 200 MiB), cached in memory as a data URL and
-preloaded like any other file.
+preloaded like any other file. Text previews read only the lines the pane
+shows plus four (`head` piped through `bat`, each line cut at 400 characters,
+no wrapping), and the pane's height is a whole number of lines; scrolling
+within four lines of the end loads 100 more, re-highlighting from the top so
+syntax state stays correct.
 
 A directory over 20,000 entries is not read for the preview column; the
 column shows a notice until it is entered. The read queue is released when a

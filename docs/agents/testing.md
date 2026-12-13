@@ -118,7 +118,11 @@ open default). `explorerState` also reports the preview: `previewKind`
 (`dir`/`text`/`image`/`meta`), `previewTarget` (the selected path the preview
 belongs to), `previewMime`, `previewLineCount`, `previewError` and
 `previewImageState`/`previewImageSource`, plus the directory preview's
-`previewPath`/`previewCount`. An image Qt cannot decode (webp in this build) is
+`previewPath`/`previewCount`. Text previews add `previewLineLimit` (lines
+requested so far), `textVisibleLines`, `textLineHeight`, `textBodyHeight` and
+`textContentY`; there is no scroll seam, so drive lazy loading with a `dotool`
+`mouseto` then `wheel` in one session (a wheel before any pointer motion is
+dropped). An image Qt cannot decode (webp in this build) is
 converted once with `magick` into
 `/tmp/opencode/explorer-preview-<pid>-<screen>.png` and re-loaded: poll
 `previewImageState` through `converting` to `ready` and assert
