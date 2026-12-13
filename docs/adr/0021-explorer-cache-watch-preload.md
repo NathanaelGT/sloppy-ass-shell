@@ -68,7 +68,9 @@ it come into view; their files join the PDF's cache record and go with it. Text 
 shows plus four (`head` piped through `bat`, each line cut at 400 characters,
 no wrapping), and the pane's height is a whole number of lines with no
 vertical padding. A plain line-number gutter sits beside the highlighted text
-(so `bat` output stays unnumbered) and widens with the lines loaded so far;
+(so `bat` output stays unnumbered), always reserving four digits so the text
+column does not shift between files or while loading (it widens only past
+9,999 lines);
 the wheel moves three lines per notch and always rests on a line edge; scrolling
 within four lines of the end loads 100 more, re-highlighting from the top so
 syntax state stays correct.

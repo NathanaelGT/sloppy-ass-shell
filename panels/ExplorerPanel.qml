@@ -3430,6 +3430,7 @@ PanelBase {
             Text {
               id: textGutter
 
+              width: Math.max(implicitWidth, Math.ceil(textMetrics.advanceWidth("0000")))
               text: root.textLineNumbers
               textFormat: Text.PlainText
               color: Theme.overlay
