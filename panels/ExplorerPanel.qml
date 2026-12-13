@@ -1810,15 +1810,15 @@ PanelBase {
     const maxWidth = 240 * Theme.scale
     const widths = columns.map((column, i) => Math.max((root.tableWidths[i] || 0) - root.tableCellPad * 2, tableMetrics.advanceWidth(column.name + " ↓")))
     root.tableRows = page.map(row => columns.map((column, i) => {
-      const text = root.tableCellText(row["v" + i], row["t" + i])
-      if (widths[i] < maxWidth) {
-        widths[i] = Math.max(widths[i], tableMetrics.advanceWidth(text.slice(0, 80)))
-      }
-      return {
-        text: text,
-        type: row["t" + i]
-      }
-    }))
+        const text = root.tableCellText(row["v" + i], row["t" + i])
+        if (widths[i] < maxWidth) {
+          widths[i] = Math.max(widths[i], tableMetrics.advanceWidth(text.slice(0, 80)))
+        }
+        return {
+          text: text,
+          type: row["t" + i]
+        }
+      }))
     root.tableWidths = widths.map(width => Math.ceil(Math.min(maxWidth, Math.max(48 * Theme.scale, width)) + root.tableCellPad * 2))
     tableGridScroll.snap()
     tableGrid.contentY = 0
