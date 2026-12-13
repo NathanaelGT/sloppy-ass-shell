@@ -470,6 +470,7 @@ PanelBase {
     } else if (role === "preview") {
       root.previewAll = listing.entries
       root.previewEntries = root.filterEntries(listing.entries)
+      preloadTimer.restart()
       root.loadingPreview = false
       root.slowPreview = false
       previewSlowTimer.stop()
@@ -1185,6 +1186,7 @@ PanelBase {
     ExplorerDir.cancelRole(root, "preload")
     const images = []
     if (root.open && root.selected >= 0) {
+      root.preloadLanding(images)
       const deltas = root.preloadOrder()
       for (let i = 0; i < deltas.length; i++) {
         const entry = root.currentEntries[root.selected + deltas[i]]
@@ -1200,6 +1202,27 @@ PanelBase {
       }
     }
     root.preloadImages = images
+  }
+
+  function landingEntry() {
+    if (root.previewKind !== "dir" || root.previewError.length > 0 || root.previewEntries.length === 0) {
+      return null
+    }
+    const index = root.entryIndex(root.previewEntries, root.cursorMemory[root.previewPath] || "")
+    return root.previewEntries[Math.max(0, index)]
+  }
+
+  function preloadLanding(images) {
+    const entry = root.landingEntry()
+    if (!entry || entry.broken || !root.isEntryReadable(entry)) {
+      return
+    }
+    const path = root.childPath(root.previewPath, entry.name)
+    if (entry.isDir) {
+      root.preloadDir(path, entry)
+    } else {
+      root.preloadFile(path, entry, images)
+    }
   }
 
   function preloadDir(path, entry) {
