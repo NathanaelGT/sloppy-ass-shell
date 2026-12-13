@@ -22,7 +22,10 @@ corners while the Explorer is open or closing there, rounding them as it
 slides up once the card is gone), `externalRequested`, `exclusiveFocus`,
 `dismissOnBackdrop`, `autoFocusKeyCatcher`, `cancelItem` (panel-wide
 edit-cancel overlay with an input hole; `VolumePanel` feeds it
-`activeNameEditor`, `testDispatch(x, y)` emulates a press for tests).
+`activeNameEditor`, `testDispatch(x, y)` emulates a press for tests),
+`captureEscape` (Esc reaches `keyPressed` first and closes the panel only when
+left unaccepted, as while `popupOpen`, without the popup's mask and keep-open
+side effects; the Explorer sets it while a preview holds the keys).
 
 Floating menus (`attached: false`) use a plain rounded `Rectangle` instead of
 `components/BarSurface.qml` (the concave shape belongs to the bar and
