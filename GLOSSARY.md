@@ -335,3 +335,13 @@ _Avoid_: pin, pinned path (Pinned is the music collection), favorite
 The single extra per-row field the Explorer's current column shows: size,
 modified time, permissions, owner, or none. Independent of the sort order.
 _Avoid_: detail column, info
+
+**Large directory**:
+A directory with more than 20,000 entries. The Explorer does not read it for
+the preview column; it shows a notice until the user enters it.
+_Avoid_: huge folder
+
+**Preload**:
+Reading the preview of the rows just above and below the Explorer cursor ahead
+of time, so moving the cursor shows them without a wait.
+_Avoid_: prefetch

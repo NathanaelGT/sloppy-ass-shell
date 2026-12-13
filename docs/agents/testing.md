@@ -217,6 +217,25 @@ than expecting a success signal; a release back inside the card also closes.
 A lost button release is recovered by the next key (`test explorerKey` clears
 `dragActive` and closes) or by any close of the panel, which also clears it.
 
+Cache, watch and preload (docs/adr/0021): `test explorerCacheState` dumps the
+panel's `listings` (per cached directory: `count`, `stamp`, `watched`), the
+`previews` records in LRU order, `previewHits`/`previewMisses`, the `probes`
+item-count cache, the `watched` set handed to `inotifywait`, the pending
+`readQueue`/`previewQueue` and the `preloadImages` URLs. The panel closes on
+focus changes and cursor exit, so reopen it (`openPanel explorer eDP-1`) before
+each step of a scripted run. Assert instant navigation by reading
+`explorerState` right after `explorerMove`/`explorerEnter` with no sleep: a
+cached target already reports its `previewKind` and a non-loading column.
+Preloads settle ~150 ms after the cursor stops, so sleep ~1.5 s before reading
+`previews`. Live updates need a real change on disk in a directory the panel
+watches (`touch`, append, `mv`, `rm` in a temp directory), then ~2 s for the
+250 ms settle plus re-read; `ps` should show exactly one `inotifywait -m` while
+open and none after close. Directories over 20,000 items are not watched and
+show `previewReason: large-directory` instead of a preview (`/nix/store/.links`).
+Row icons come from the vendored theme under `assets/material-icons/`
+(regenerate with `tools/material-icons/vendor.py`); judge them with a `grim`
+crop, `explorerState` does not report them.
+
 ## Dashboard
 
 `test dashState` dumps players (identity/playing), the manual pick
