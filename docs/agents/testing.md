@@ -120,7 +120,8 @@ belongs to), `previewMime`, `previewLineCount`, `previewError` and
 `previewImageState`/`previewImageSource`, plus the directory preview's
 `previewPath`/`previewCount`. Text previews add `previewLineLimit` (lines
 requested so far), `textVisibleLines`, `textLineHeight`, `textBodyHeight` and
-`textContentY`; there is no scroll seam, so drive lazy loading with a `dotool`
+`textContentY` (a multiple of `textLineHeight` at rest; a wheel notch is
+three lines); there is no scroll seam, so drive lazy loading with a `dotool`
 `mouseto` then `wheel` in one session (a wheel before any pointer motion is
 dropped). An image Qt cannot decode is
 converted once with `magick` into

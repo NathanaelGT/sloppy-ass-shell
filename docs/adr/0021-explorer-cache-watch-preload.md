@@ -62,7 +62,10 @@ The files live in `/tmp/quickshell/explorer-thumbs-<pid>-<stamp>/` (tmpfs), are
 deleted when their cache record is evicted, and folders left by dead shells are
 removed on start; they are preloaded like any other file. Text previews read only the lines the pane
 shows plus four (`head` piped through `bat`, each line cut at 400 characters,
-no wrapping), and the pane's height is a whole number of lines; scrolling
+no wrapping), and the pane's height is a whole number of lines with no
+vertical padding. A plain line-number gutter sits beside the highlighted text
+(so `bat` output stays unnumbered) and widens with the lines loaded so far;
+the wheel moves three lines per notch and always rests on a line edge; scrolling
 within four lines of the end loads 100 more, re-highlighting from the top so
 syntax state stays correct.
 

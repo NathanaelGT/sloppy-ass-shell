@@ -48,9 +48,24 @@ PanelBase {
   property int previewLineLimit: 0
   property bool loadingMoreText: false
   readonly property int textLineHeight: Math.ceil(textMetrics.height)
-  readonly property int textVisibleLines: Math.max(1, Math.floor((previewPane.height - 2 * previewPane.padding) / root.textLineHeight))
+  readonly property int textVisibleLines: Math.max(1, Math.floor(previewPane.height / root.textLineHeight))
   readonly property int textBufferLines: 4
   readonly property int textMoreLines: 100
+  readonly property int textScrollLines: 3
+  readonly property string textLineNumbers: {
+    const out = []
+    for (let i = 1; i <= root.previewLineCount; i++) {
+      out.push(i)
+    }
+    return out.join("\n")
+  }
+  readonly property var textLineStops: {
+    const out = []
+    for (let i = 0; i <= root.previewLineCount; i++) {
+      out.push(i * root.textLineHeight)
+    }
+    return out
+  }
   property string previewError: ""
   property string previewReason: ""
   property string previewText: ""
@@ -3328,7 +3343,8 @@ PanelBase {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: previewPane.padding
+            anchors.leftMargin: previewPane.padding
+            anchors.rightMargin: previewPane.padding
             height: root.textVisibleLines * root.textLineHeight
             visible: root.previewKind === "text"
             contentWidth: width
@@ -3339,10 +3355,23 @@ PanelBase {
             interactive: false
             onContentYChanged: root.loadMoreText()
 
+            Text {
+              id: textGutter
+
+              text: root.textLineNumbers
+              textFormat: Text.PlainText
+              color: Theme.overlay
+              font: textBody.font
+              lineHeightMode: Text.FixedHeight
+              lineHeight: root.textLineHeight
+              horizontalAlignment: Text.AlignRight
+            }
+
             TextEdit {
               id: textBody
 
-              width: textPreview.width
+              x: textGutter.width + Math.round(10 * Theme.scale)
+              width: textPreview.width - x
               height: contentHeight
               text: root.previewText
               textFormat: TextEdit.RichText
@@ -3366,6 +3395,8 @@ PanelBase {
             id: textPreviewScroll
 
             target: textPreview
+            snapStops: root.textLineStops
+            snapRows: root.textScrollLines
             anchors.fill: textPreview
           }
 
