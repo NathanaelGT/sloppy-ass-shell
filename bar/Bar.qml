@@ -27,6 +27,7 @@ PanelWindow {
   readonly property bool explorerHere: Panels.panel === "explorer" && Panels.screenName === screen.name
   readonly property bool closingHere: Panels.isClosing(screen.name)
   property bool explorerJoined: false
+  property real bottomRadius: cornerRadius
   readonly property int barWidth: screen.width - edgeMargin * 2
   readonly property int centerGap: Math.round(4 * Theme.scale)
   readonly property real clockRestX: Math.round((screen.width - clockWidget.fullWidth) / 2)
@@ -54,14 +55,15 @@ PanelWindow {
   onBannerMetricsChanged: Panels.setBannerMetrics(screen.name, bannerMetrics)
   onExplorerHereChanged: {
     if (root.explorerHere) {
+      bottomRoundAnim.stop()
       root.explorerJoined = true
-    } else if (!root.closingHere) {
-      root.explorerJoined = false
+      root.bottomRadius = 0
     }
   }
   onClosingHereChanged: {
-    if (!root.closingHere && !root.explorerHere) {
+    if (!root.closingHere && !root.explorerHere && root.explorerJoined) {
       root.explorerJoined = false
+      bottomRoundAnim.restart()
     }
   }
   Component.onCompleted: {
@@ -143,6 +145,16 @@ PanelWindow {
       }
     }
 
+    NumberAnimation {
+      id: bottomRoundAnim
+
+      target: root
+      property: "bottomRadius"
+      to: root.cornerRadius
+      duration: 200
+      easing.type: Easing.OutCubic
+    }
+
     BarSurface {
       id: barSurface
 
@@ -153,7 +165,7 @@ PanelWindow {
       surfaceColor: Theme.base
       edgeMargin: root.edgeMargin
       cornerRadius: root.cornerRadius
-      bottomRadius: root.explorerJoined ? 0 : root.cornerRadius
+      bottomRadius: root.bottomRadius
       barWidth: root.barWidth
       barHeight: Theme.barThickness
       visible: false
