@@ -133,6 +133,18 @@ converted once with `magick` into
 conversion ends in the metadata view with `previewImageState:"error"`,
 `previewReason:"image-unsupported"` and no temp PNG; moving the selection or
 closing the panel deletes the temp file.
+SQLite: `previewKind:"sqlite"` adds `previewTables` (`type`, `name`, `count`,
+-1 when not counted, `withoutRowid`, `columns` with `name`/`pk`/`type`),
+`tableHover` and `scrolls.tables`. `test explorerTableOpen <name>` mirrors a
+click on a table card, `test explorerTableSort <column>` a header click (asc,
+desc, off), `test explorerTablePage <page>` a pager click (0-based; in key
+mode only pages already visited or the next one), and `test
+explorerTableFilter <text>` sets the filter box (applied 300 ms later; quote a
+text with spaces). `explorerState.table` is null or reports `name`, `page`,
+`cursor` (key paging), `sort`, `desc`, `filter`, `total`, `hasMore`,
+`loading`, `error`, `range`, `rows` (cell texts), `widths` and `contentX`;
+`scrolls.grid` is the row grid. Injected typing cannot reach the filter box,
+so its Esc handling has no seam.
 Multi-key and modifier
 motions have seams: `test explorerMotion <gg|G|halfDown|halfUp>` mirrors
 `gg`, `G` and `Ctrl-d`/`Ctrl-u` (half a viewport, cursor kept visible), `test

@@ -76,6 +76,28 @@ the wheel moves three lines per notch and always rests on a line edge; scrolling
 within four lines of the end loads 100 more, re-highlighting from the top so
 syntax state stays correct.
 
+Font files (ttf, otf, ttc, woff, woff2) are a thumbnail kind of their own: a
+sample sheet rendered by `magick` with the family and style from `fc-query`,
+A–Z, a–z, digits and a sentence at four sizes, or three runs of the font's own
+glyphs when it covers no Latin letters. A SQLite database
+(`services/explorer-sqlite.sh`) lists its tables, then its views, opened with
+`immutable=1` (a live database's unsaved WAL changes are not shown), each with
+its record count (counted within a 3 s budget for the whole file, "…" when it
+runs out) and its columns, primary-key columns in the accent color. Clicking a
+table browses it in the pane (`services/ExplorerTable.qml`, SQL from
+`services/ExplorerTableSql.js`): 25 rows per page through `sqlite3 -json`,
+cells cut at 200 characters, blobs shown as their size, NULL distinct from
+empty text, columns sized to their content up to 240 px and scrolled
+sideways. A header click sorts ascending, descending, then unsorted; the
+filter is a case-insensitive substring match over every non-BLOB column,
+applied 300 ms after typing stops. Under 100,000 rows (and for every view)
+pages are numbered and use OFFSET; at 100,000 or more, or when the count
+timed out, paging moves by key (the sort column plus rowid, or the primary key
+of a WITHOUT ROWID table, NULLs handled explicitly), so only previous and next
+exist; previous reuses the stored key of the page before. Each query runs
+under `timeout 3` and a newer one kills it; a timeout shows "Timed out". The
+back button, `h` or moving the selection returns to the table list.
+
 A directory over 20,000 entries is not read in full for the preview column.
 Under the name sort, a directory probed over 5,000 entries first gets a
 first-rows pass (`services/explorer-head.sh`): one `find` of names and types,
@@ -114,6 +136,7 @@ name.
 The path line ends with the selected row's info: the preview position as top
 line / line count for text under 100 KiB (the text job counts the file's lines
 with `gawk` in the same run), hovered preview row (else top row) / item count
-for a folder, and page / page count for a PDF (other previews show none), then
+for a folder, page / page count for a PDF, and the hovered (else top) or
+open table / table count for a SQLite database (other previews show none), then
 the size (files only, "over 20,000 items" for a large folder, which has no
 position), then the modified time. No creation time: GNU `find` reports none.
