@@ -66,6 +66,7 @@ PanelBase {
   property int sortMs: 0
   property var sortRequests: ({})
   property int sortSeq: 0
+  readonly property int sortChunkChars: 4000000
   property int sortToken: 0
   property var sortGroup: null
   property bool searchOpen: false
@@ -196,6 +197,24 @@ PanelBase {
     })
   }
 
+  function chunkLines(list) {
+    const chunks = []
+    let lines = []
+    let size = 0
+    for (let i = 0; i < list.length; i++) {
+      const text = String(list[i])
+      if (size + text.length + 1 > root.sortChunkChars && lines.length > 0) {
+        chunks.push(lines.join("\n"))
+        lines = []
+        size = 0
+      }
+      lines.push(text)
+      size += text.length + 1
+    }
+    chunks.push(lines.join("\n"))
+    return chunks
+  }
+
   function packFor(holder, field) {
     if (!holder.pack) {
       const keys = []
@@ -206,22 +225,22 @@ PanelBase {
         names.push(entry.name)
       }
       holder.pack = {
-        keys: keys.join("\n"),
-        names: names.join("\n"),
+        keys: root.chunkLines(keys),
+        names: root.chunkLines(names),
         values: {}
       }
     }
     const pack = holder.pack
     let values = pack.values[field]
     if (values === undefined) {
-      values = ""
+      values = [""]
       if (field === "mtime" || field === "size" || field === "ext") {
         const list = []
         for (let i = 0; i < holder.source.length; i++) {
           const entry = holder.source[i]
           list.push(field === "mtime" ? entry.mtime : field === "size" ? entry.size : entry.ext)
         }
-        values = list.join("\n")
+        values = root.chunkLines(list)
       }
       pack.values[field] = values
     }
@@ -1476,7 +1495,6 @@ PanelBase {
     root.cache[path] = listing
     root.lastReadMs = ms
     root.deliver(role, path, listing)
-    ExplorerDir.readDone()
   }
 
   function moveSelection(delta) {

@@ -52,7 +52,8 @@ Singleton {
     root.readQueue = []
   }
 
-  function readDone() {
+  function finishRead(job, entries, denied, ms, buildMs) {
+    root.readReady(job.owner, job.role, job.path, entries, denied, ms, buildMs)
     root.readBusy = false
     root.pumpRead()
   }
@@ -251,7 +252,7 @@ Singleton {
       }
     }
     if (paths.length === 0) {
-      root.readReady(job.owner, job.role, job.path, entries, denied, ms, buildMs)
+      root.finishRead(job, entries, denied, ms, buildMs)
       return
     }
     root.linkJob = {
@@ -273,7 +274,7 @@ Singleton {
     }
     if (pending.pos >= pending.paths.length) {
       root.linkJob = null
-      root.readReady(pending.job.owner, pending.job.role, pending.job.path, pending.entries, pending.denied, pending.ms, pending.buildMs)
+      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms, pending.buildMs)
       return
     }
     const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)

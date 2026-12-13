@@ -36,9 +36,20 @@ function mergeSort(order, count, less) {
   return source
 }
 
-function sortOrder(field, reverse, count, keysBlob, namesBlob, valuesBlob) {
-  const keys = keysBlob.split("\n")
-  const names = namesBlob.split("\n")
+function joinChunks(chunks) {
+  const out = []
+  for (let c = 0; c < chunks.length; c++) {
+    const lines = chunks[c].split("\n")
+    for (let i = 0; i < lines.length; i++) {
+      out.push(lines[i])
+    }
+  }
+  return out
+}
+
+function sortOrder(field, reverse, count, keysChunks, namesChunks, valuesChunks) {
+  const keys = joinChunks(keysChunks)
+  const names = joinChunks(namesChunks)
   const order = new Array(count)
   for (let i = 0; i < count; i++) {
     order[i] = i
@@ -47,13 +58,13 @@ function sortOrder(field, reverse, count, keysBlob, namesBlob, valuesBlob) {
   let numeric = null
   let ranks = null
   if (field === "mtime" || field === "size") {
-    const raw = valuesBlob.split("\n")
+    const raw = joinChunks(valuesChunks)
     numeric = new Array(count)
     for (let i = 0; i < count; i++) {
       numeric[i] = Number(raw[i])
     }
   } else if (field === "ext") {
-    const raw = valuesBlob.split("\n")
+    const raw = joinChunks(valuesChunks)
     const rankOf = new Map()
     const unique = []
     for (let i = 0; i < count; i++) {
