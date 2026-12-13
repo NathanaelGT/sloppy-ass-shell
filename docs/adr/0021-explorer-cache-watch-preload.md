@@ -96,7 +96,27 @@ timed out, paging moves by key (the sort column plus rowid, or the primary key
 of a WITHOUT ROWID table, NULLs handled explicitly), so only previous and next
 exist; previous reuses the stored key of the page before. Each query runs
 under `timeout 3` and a newer one kills it; a timeout shows "Timed out". The
-back button, `h` or moving the selection returns to the table list.
+back button, `h` or moving the selection returns to the table list. A first
+column that belongs to the primary key stays pinned at the left edge while the
+grid scrolls sideways, with a hairline on its right once scrolled. A click
+outside the focused filter applies it and returns the keys to the Explorer
+(the click itself does nothing else, as in the other panels' editors).
+
+`l`/`→` on a text, PDF or SQLite file (the preview must already show that
+file) moves the keys into the preview; the divider before the pane turns the
+accent color. Text: `j`/`k` a line, `Ctrl-d`/`Ctrl-u` half a screen,
+`gg`/`G` the ends, loading the lines a jump needs first (to the counted end
+under 100 KiB, otherwise one more batch per `G`). PDF: `j`/`k` a page,
+`gg`/`G` the first and last. Table list: a highlighted card moved the same
+way, `l`/`→`/Enter opens it; clicking a card also focuses the preview. Open
+table: `j`/`k`/`Ctrl-d`/`Ctrl-u`/`gg`/`G` scroll rows, `h`/`l` move a header
+cursor that the grid scrolls to reveal, `s` sorts by it (ascending,
+descending, off), `[`/`]` page, `/` enters the filter. `h` steps back out
+(first column → table list → file list). Esc in the filter clears it, then
+returns to the table; Esc in the preview leaves it (`PanelBase.captureEscape`
+routes Esc to the panel before it closes); a further Esc closes the Explorer.
+`q` still closes it. Clicking a file row or any preview change leaves the
+preview.
 
 Archives (zip, jar, 7z, rar, tar, iso and gzip/bzip2/xz/zstd tars) stay file
 rows in their folder but preview and open like read-only folders
@@ -163,6 +183,7 @@ The path line ends with the selected row's info: the preview position as top
 line / line count for text under 100 KiB (the text job counts the file's lines
 with `gawk` in the same run), hovered preview row (else top row) / item count
 for a folder, page / page count for a PDF, and the hovered (else top) or
-open table / table count for a SQLite database (other previews show none), then
+keyboard-highlighted, hovered (else top) or open table / table count for a
+SQLite database (other previews show none), then
 the size (files only, "over 20,000 items" for a large folder, which has no
 position), then the modified time. No creation time: GNU `find` reports none.

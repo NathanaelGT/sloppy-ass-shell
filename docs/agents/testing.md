@@ -142,11 +142,21 @@ mode only pages already visited or the next one), and `test
 explorerTableFilter <text>` sets the filter box (applied 300 ms later; quote a
 text with spaces). `explorerState.table` is null or reports `name`, `page`,
 `cursor` (key paging), `sort`, `desc`, `filter`, `total`, `hasMore`,
-`loading`, `error`, `range`, `rows` (cell texts), `widths` and `contentX`;
+`loading`, `error`, `range`, `rows` (cell texts), `widths`, `column` (the
+keyboard header cursor) and `contentX`;
 `scrolls.grid` is the row grid. The Explorer holds keyboard focus, so a
 `dotool` click on the filter box followed by `type` does reach it: Enter
 applies and hands focus back (`h` then closes the table), Esc clears a
-non-empty filter and closes the panel on an empty one.
+non-empty filter, then hands focus back to the table on an empty one. A
+`dotool` click anywhere else while the filter is focused only releases it.
+Preview keyboard focus: `test explorerKey l` on a text, PDF or SQLite row
+focuses the preview (`explorerState.previewFocused`, plus `tableSelection`
+for the card cursor); `explorerKey` then drives `j`/`k`/`g`/`G`/`h`/`l`/`s`/
+`[`/`]`/`/` there, but passes no key code, so `Ctrl-d`/`Ctrl-u`, arrows and
+Esc need real `dotool` keys (`key ctrl+d`, `key esc`; `escape` is not a
+dotool key name). Never send Enter with real keys unless the preview is
+focused on a table list: on a file row it opens the actions menu, and a
+second Enter runs its first action (VS Code).
 Archives: selecting an archive gives `previewKind:"dir"` with its top level,
 and `test explorerEnter` / `explorerLeave` walk in and out of it (the path
 continues past the archive file, e.g. `…/t.zip/b`). `test explorerNavigate`
