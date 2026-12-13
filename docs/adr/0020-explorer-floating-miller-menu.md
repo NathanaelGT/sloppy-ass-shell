@@ -1,4 +1,4 @@
-# Explorer: a standalone floating menu with Miller columns
+# Explorer: a standalone bar-attached menu with Miller columns
 
 ## Status
 
@@ -13,10 +13,16 @@ single drill-down list (docs/adr/0001).
 
 ## Decision
 
-The Explorer is its own floating menu on `panels/PanelBase.qml`
-(`attached: false`, exclusive focus), opened by SUPER+E through IPC
-`shell explorer`, and laid out as Miller columns (parent | current |
-preview, 1 : 3 : 4).
+The Explorer is its own bar-attached menu on `panels/PanelBase.qml`
+(`attached: true`, exclusive focus) — the same attachment as the Launcher:
+centred under the bar, sharing the bar's concave top corners, sliding down
+from behind the bar on open and back up on close. It is opened by SUPER+E
+through IPC `shell explorer`, and laid out as Miller columns (parent | current
+| preview, 1 : 3 : 4) in a card of 60 % × 60 % of the screen.
+
+Attachment routes it through PanelBase's top-docked mode
+(docs/adr/0008), so over a fullscreen window it docks flush to the screen edge
+instead of hanging below a hidden bar.
 
 The current column is virtualized by hand — a `Flickable` with a `Repeater`
 over the visible row slice, so only visible rows are instantiated (not a
@@ -43,6 +49,9 @@ closes on every drag end; a cancelled drag therefore closes it too.
 
 - A launcher mode: rejected — Normal-mode letter keys clash with the
   launcher's always-typing search field.
+- A floating, vertically centred card: rejected — every other shell menu is
+  attached to the bar, and a centred card reads as a modal dialog rather than
+  a menu, breaking the concave-corner and slide-down language the Launcher set.
 - ADR 0001's single drill-down list: rejected — the Explorer is for orienting
   in an arbitrary filesystem, where the parent and preview columns carry the
   context a music library does not need.

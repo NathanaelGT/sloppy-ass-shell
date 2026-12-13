@@ -10,8 +10,6 @@ PanelBase {
 
   panelName: "explorer"
   align: "center"
-  vertical: "center"
-  attached: false
   readonly property int cardOuterWidth: modelData ? Math.round(modelData.width * 0.6) : 1152
   readonly property int cardOuterHeight: modelData ? Math.round(modelData.height * 0.6) : 648
   cardWidth: root.cardOuterWidth - root.shadowPad * 2
