@@ -134,7 +134,11 @@ Singleton {
       "wallpaper": "\uef56",
       "download": "\uea96",
       "upload": "\ueb47",
-      "gauge": "\ueab1"
+      "gauge": "\ueab1",
+      "brand-vscode": "\uf3a0",
+      "external-link": "\uea99",
+      "copy": "\uea7a",
+      "pencil": "\ueb04"
     })
 
   readonly property string fallback: "\uea6b"

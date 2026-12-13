@@ -5,7 +5,9 @@ Item {
   id: root
 
   property var entries: []
+  property string kicker: ""
   property string title: ""
+  property url headerIcon: ""
   property string subtitle: ""
   property string hint: ""
   property int selection: -1
@@ -28,8 +30,8 @@ Item {
 
     anchors.centerIn: parent
     width: Math.min(parent.width - Math.round(80 * Theme.scale), root.maxWidth)
-    height: body.height + Math.round(24 * Theme.scale)
-    radius: Theme.rowRadius
+    height: body.height + Math.round(28 * Theme.scale)
+    radius: Theme.rowRadius * 2
     color: Theme.surface
     border.width: Math.round(1 * Theme.scale)
     border.color: Theme.surfaceHigher
@@ -40,26 +42,147 @@ Item {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      anchors.margins: Math.round(12 * Theme.scale)
-      spacing: Math.round(2 * Theme.scale)
+      anchors.margins: Math.round(14 * Theme.scale)
+      spacing: Math.round(8 * Theme.scale)
 
-      Text {
+      Row {
         width: parent.width
-        text: root.title
-        color: Theme.text
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
-        font.weight: Font.Medium
+        spacing: Math.round(10 * Theme.scale)
+
+        Image {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.round(30 * Theme.scale)
+          height: width
+          visible: root.headerIcon.toString().length > 0
+          source: root.headerIcon
+          sourceSize.width: width * 2
+          sourceSize.height: height * 2
+          fillMode: Image.PreserveAspectFit
+        }
+
+        Column {
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - (root.headerIcon.toString().length > 0 ? Math.round(40 * Theme.scale) : 0)
+          spacing: Math.round(1 * Theme.scale)
+
+          Text {
+            width: parent.width
+            visible: root.kicker.length > 0
+            text: root.kicker.toUpperCase()
+            color: Theme.overlay
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSmall
+            font.weight: Font.Medium
+            font.letterSpacing: 1
+          }
+
+          Text {
+            width: parent.width
+            text: root.title
+            color: Theme.text
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSize
+            font.weight: Font.Medium
+            elide: Text.ElideMiddle
+          }
+
+          Text {
+            width: parent.width
+            visible: root.subtitle.length > 0
+            text: root.subtitle
+            color: Theme.subtext
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeSmall
+            elide: Text.ElideMiddle
+          }
+        }
       }
 
-      Text {
+      Rectangle {
         width: parent.width
-        visible: root.subtitle.length > 0
-        text: root.subtitle
-        color: Theme.subtext
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSizeSmall
-        elide: Text.ElideMiddle
+        height: Math.round(1 * Theme.scale)
+        color: Theme.surfaceHigher
+      }
+
+      Column {
+        width: parent.width
+        spacing: Math.round(2 * Theme.scale)
+
+        Repeater {
+          model: root.entries
+
+          delegate: Rectangle {
+            id: row
+
+            required property int index
+            required property var modelData
+
+            readonly property bool selected: row.index === root.selection
+
+            width: body.width
+            height: root.rowHeight
+            radius: Theme.rowRadius
+            color: row.selected ? Theme.surfaceHigh : "transparent"
+
+            Rectangle {
+              id: keycap
+
+              anchors.left: parent.left
+              anchors.leftMargin: Math.round(6 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.max(root.keyWidth, keyLabel.implicitWidth + Math.round(10 * Theme.scale))
+              height: Math.round(20 * Theme.scale)
+              radius: Math.round(5 * Theme.scale)
+              color: row.selected ? Theme.surface : Theme.surfaceHigh
+              border.width: Math.round(1 * Theme.scale)
+              border.color: row.selected ? Theme.yellow : Theme.surfaceHigher
+
+              Text {
+                id: keyLabel
+
+                anchors.centerIn: parent
+                text: row.modelData.key
+                color: Theme.yellow
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.Medium
+              }
+            }
+
+            Icon {
+              id: rowIcon
+
+              anchors.left: keycap.right
+              anchors.leftMargin: Math.round(10 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              width: visible ? Math.round(18 * Theme.scale) : 0
+              visible: row.modelData.icon !== undefined
+              name: row.modelData.icon === undefined ? "" : row.modelData.icon
+              color: row.selected ? Theme.primary : Theme.subtext
+              font.pixelSize: Math.round(16 * Theme.scale)
+            }
+
+            Text {
+              anchors.left: rowIcon.right
+              anchors.leftMargin: rowIcon.visible ? Math.round(8 * Theme.scale) : Math.round(10 * Theme.scale)
+              anchors.right: parent.right
+              anchors.rightMargin: Math.round(10 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              text: row.modelData.text
+              color: row.modelData.muted === true ? Theme.overlay : Theme.text
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              font.weight: row.selected ? Font.Medium : Font.Normal
+              elide: root.textElide
+            }
+          }
+        }
+      }
+
+      Rectangle {
+        width: parent.width
+        height: Math.round(1 * Theme.scale)
+        color: Theme.surfaceHigher
       }
 
       Text {
@@ -68,48 +191,7 @@ Item {
         color: Theme.overlay
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeSmall
-      }
-
-      Repeater {
-        model: root.entries
-
-        delegate: Rectangle {
-          id: row
-
-          required property int index
-          required property var modelData
-
-          width: body.width
-          height: root.rowHeight
-          radius: Theme.rowRadius
-          color: row.index === root.selection ? Theme.surfaceHigh : "transparent"
-
-          Text {
-            id: rowKey
-
-            anchors.left: parent.left
-            anchors.leftMargin: Math.round(10 * Theme.scale)
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.keyWidth
-            text: row.modelData.key
-            color: Theme.yellow
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
-            font.weight: Font.Medium
-          }
-
-          Text {
-            anchors.left: rowKey.right
-            anchors.right: parent.right
-            anchors.rightMargin: Math.round(10 * Theme.scale)
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.text
-            color: row.modelData.muted === true ? Theme.overlay : Theme.text
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
-            elide: root.textElide
-          }
-        }
+        horizontalAlignment: Text.AlignHCenter
       }
     }
   }

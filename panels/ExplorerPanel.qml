@@ -116,31 +116,37 @@ PanelBase {
   readonly property var pathActions: [
     {
       letter: "c",
+      icon: "brand-vscode",
       label: "Open in VS Code",
       argv: (path, dir) => ["code", path]
     },
     {
       letter: "t",
+      icon: "terminal",
       label: "Kitty terminal here",
       argv: (path, dir) => ["kitty", "-d", dir]
     },
     {
       letter: "o",
+      icon: "external-link",
       label: "Open with default app",
       argv: (path, dir) => ["xdg-open", path]
     },
     {
       letter: "y",
+      icon: "copy",
       label: "Copy path",
       argv: (path, dir) => ["wl-copy", path]
     },
     {
       letter: "v",
+      icon: "pencil",
       label: "Edit in nvim",
       argv: (path, dir) => ["kitty", "-d", dir, "-e", "nvim", path]
     },
     {
       letter: "s",
+      icon: "app-window",
       label: "Open in Strata",
       argv: (path, dir) => ["strata", dir]
     }
@@ -1664,6 +1670,11 @@ PanelBase {
     return entry ? root.childPath(root.currentPath, entry.name) : ""
   }
 
+  function actionIsDir() {
+    const entry = root.selectedEntry()
+    return !!entry && entry.isDir && !entry.broken
+  }
+
   function openActionOverlay() {
     const entry = root.selectedEntry()
     if (!entry || root.bookmarkOpen) {
@@ -3106,8 +3117,10 @@ PanelBase {
     ModalListCard {
       anchors.fill: parent
       visible: root.actionOpen
-      title: "Path actions"
-      subtitle: root.actionTarget()
+      kicker: "Path actions"
+      title: root.baseName(root.actionTarget())
+      subtitle: root.parentOf(root.actionTarget())
+      headerIcon: MaterialIcons.url(root.baseName(root.actionTarget()), root.actionIsDir())
       hint: "j/k move · Enter run · Esc close"
       maxWidth: Math.round(480 * Theme.scale)
       keyWidth: Math.round(24 * Theme.scale)
@@ -3115,6 +3128,7 @@ PanelBase {
       selection: root.actionSelection
       entries: root.pathActions.map(action => ({
             key: action.letter,
+            icon: action.icon,
             text: action.label
           }))
     }
