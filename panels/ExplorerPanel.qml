@@ -1710,7 +1710,7 @@ PanelBase {
       return
     }
     const first = Math.floor(pageView.contentY / pageView.height)
-    const last = Math.min(root.previewPages - 1, first + 1)
+    const last = Math.min(root.previewPages - 1, first + 2)
     for (let i = Math.max(0, first); i <= last; i++) {
       if (root.previewPageFiles[i] === undefined) {
         root.pdfPagePending = i + 1
