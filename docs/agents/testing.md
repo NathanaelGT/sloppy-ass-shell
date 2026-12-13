@@ -147,6 +147,17 @@ text with spaces). `explorerState.table` is null or reports `name`, `page`,
 `dotool` click on the filter box followed by `type` does reach it: Enter
 applies and hands focus back (`h` then closes the table), Esc clears a
 non-empty filter and closes the panel on an empty one.
+Archives: selecting an archive gives `previewKind:"dir"` with its top level,
+and `test explorerEnter` / `explorerLeave` walk in and out of it (the path
+continues past the archive file, e.g. `…/t.zip/b`). `test explorerNavigate`
+straight to a path inside an archive only works after the archive was
+selected or entered in this panel session (the index is dropped on close).
+A failed archive reports `previewReason:"archive-error"` with
+`previewError` "Encrypted archive" or "Cannot read archive"; an encrypted
+member previews as `meta` with "Encrypted file". `explorerActionOpen` returns
+false inside an archive and on an archive row. Fixtures: `bsdtar -a -cf x.zip
+dir`, `7z a -p… -mhe=on` for header encryption, `7z a -tzip -p…` for an
+encrypted zip, and a sparse `truncate -s 300M x.tar.gz` for the size limit.
 Multi-key and modifier
 motions have seams: `test explorerMotion <gg|G|halfDown|halfUp>` mirrors
 `gg`, `G` and `Ctrl-d`/`Ctrl-u` (half a viewport, cursor kept visible), `test

@@ -98,6 +98,29 @@ exist; previous reuses the stored key of the page before. Each query runs
 under `timeout 3` and a newer one kills it; a timeout shows "Timed out". The
 back button, `h` or moving the selection returns to the table list.
 
+Archives (zip, jar, 7z, rar, tar, iso and gzip/bzip2/xz/zstd tars) stay file
+rows in their folder but preview and open like read-only folders
+(`services/ExplorerArchive.qml`). Each archive is listed once with `bsdtar
+-tv` under `LC_ALL=C.UTF-8` (its escapes decoded, `./` and `..` dropped,
+missing parent folders filled in, the last duplicate kept) and re-listed when
+its size or modified time changes; `services/ExplorerDir.qml` serves reads,
+probes and counts under an archive path from that index, never `find`. The
+machine-readable mtree listing was rejected: it reads every member's data (3×
+slower on a zip) and fails on any encrypted member, while `-tv` lists an
+encrypted zip's names; the cost is minute-precision times. The listing is
+parsed in 10 ms chunks (a 100,000-entry zip takes about 5 s to show without
+freezing the shell). A header-encrypted or encrypted-content 7z shows
+"Encrypted archive", an unreadable one "Cannot read archive"; neither can be
+entered. A compressed tar over 256 MiB is not browsable (it shows only size
+and date), archives are never preloaded, and nothing under an archive is
+watched, dragged, bookmarked or given the Enter actions menu (Enter does
+nothing there and on the archive itself). Selecting a file inside extracts it
+alone (`bsdtar -xq`, wildcards escaped) under
+`/tmp/quickshell/explorer-archive-<pid>-<stamp>/` and previews that copy like
+any file; members over 256 MiB and symlinks show only size and date, an
+encrypted member shows "Encrypted file". Extracted files are deleted when the
+Explorer closes, and folders left by dead shells on start.
+
 A directory over 20,000 entries is not read in full for the preview column.
 Under the name sort, a directory probed over 5,000 entries first gets a
 first-rows pass (`services/explorer-head.sh`): one `find` of names and types,
