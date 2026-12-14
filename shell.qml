@@ -87,6 +87,14 @@ ShellRoot {
       return IdleEngine.caffeine
     }
 
+    function setNoLock(state: bool): void {
+      IdleEngine.noLock = state
+    }
+
+    function noLock(): bool {
+      return IdleEngine.noLock
+    }
+
     function locked(): bool {
       return LockState.sessionLocked
     }
@@ -2886,7 +2894,8 @@ ShellRoot {
         lockedStartSeconds: IdleConfig.lockedStartSeconds,
         audioPlaying: IdleEngine.audioPlaying,
         mediaHold: IdleEngine.mediaHold,
-        caffeine: IdleEngine.caffeine
+        caffeine: IdleEngine.caffeine,
+        noLock: IdleEngine.noLock
       })
     }
 

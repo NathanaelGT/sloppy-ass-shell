@@ -11,6 +11,7 @@ Singleton {
   property real elapsedMs: 0
   property real lastTickAt: 0
   property alias caffeine: persisted.caffeine
+  property alias noLock: persisted.noLock
 
   readonly property bool audioPlaying: {
     const list = Media.players
@@ -54,7 +55,11 @@ Singleton {
       if (IdleConfig.testArm !== null || LockState.stayDark) {
         return
       }
-      LockState.lockAndSuspend()
+      if (noLock) {
+        LockState.suspendOnly()
+      } else {
+        LockState.lockAndSuspend()
+      }
     } else {
       return
     }
@@ -107,7 +112,7 @@ Singleton {
     const stages = IdleConfig.stages
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]
-      if (!stage.enabled || applied[stage.kind] || stage.afterSeconds > elapsed || (stage.kind === "suspend" && (caffeine || LockState.stayDark))) {
+      if (!stage.enabled || applied[stage.kind] || stage.afterSeconds > elapsed || (stage.kind === "lock" && noLock) || (stage.kind === "suspend" && (caffeine || LockState.stayDark))) {
         continue
       }
       applyStage(stage.kind)
@@ -129,6 +134,7 @@ Singleton {
     reloadableId: "idleEngine"
 
     property bool caffeine: false
+    property bool noLock: false
   }
 
   Timer {

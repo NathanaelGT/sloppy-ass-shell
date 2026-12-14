@@ -90,6 +90,7 @@ Singleton {
       "stack": "\ueb2d",
       "grip-vertical": "\uec01",
       "lock": "\ueae2",
+      "lock-off": "\ued1e",
       "lock-open": "\ueae1",
       "eye": "\uea9a",
       "eye-off": "\uecf3",

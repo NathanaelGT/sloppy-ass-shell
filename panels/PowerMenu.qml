@@ -20,6 +20,7 @@ PanelBase {
   readonly property int textGap: Math.round(12 * Theme.scale)
   property int focusRow: 0
   property int keyboardHoldRow: -1
+  readonly property string lockPrefix: IdleEngine.noLock ? "<s><font color=\"" + Theme.subtext + "\">Lock &amp;</font></s> " : "Lock &amp; "
 
   readonly property var actions: [
     {
@@ -31,12 +32,14 @@ PanelBase {
     {
       icon: "screen-off",
       label: "Blackout",
+      lockable: true,
       tint: Theme.teal,
       dark: true
     },
     {
       icon: "suspend",
-      label: "Lock & Suspend",
+      label: "Suspend",
+      lockable: true,
       tint: Theme.mauve,
       suspend: true
     },
@@ -68,11 +71,15 @@ PanelBase {
       return
     }
     if (action.dark) {
-      LockState.lockDark()
+      LockState.lockDark(!IdleEngine.noLock)
       return
     }
     if (action.suspend) {
-      LockState.lockAndSuspend()
+      if (IdleEngine.noLock) {
+        LockState.suspendOnly()
+      } else {
+        LockState.lockAndSuspend()
+      }
       return
     }
     if (!Quickshell.execDetached(action.command)) {
@@ -283,7 +290,8 @@ PanelBase {
         anchors.right: parent.right
         anchors.rightMargin: root.iconInset
         anchors.verticalCenter: parent.verticalCenter
-        text: row.modelData.label
+        text: row.modelData.lockable ? root.lockPrefix + row.modelData.label : row.modelData.label
+        textFormat: Text.StyledText
         color: Theme.text
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSize

@@ -59,3 +59,26 @@ either would make pointer or keyboard input light the panels while the
 cover keeps them black. If the shell dies while dark, the compositor keeps
 the outputs off and input cannot wake them until Alt+Enter's `dpms enable`
 (the shell IPC is then a no-op) or the next shell startup.
+
+## Addendum: Lock & Blackout and the No-lock hold
+
+The row is labelled "Lock & Blackout", matching "Lock & Suspend". While the
+No-lock hold (glossary) is on, both rows strike through `Lock &` and run
+without locking: Blackout passes `engageLock = false` to
+`LockState.lockDark()`, so the cover, DPMS off and input swallowing still
+apply but `ensureDark()` never engages the lock, including after a wake from
+lid-close suspend. The hold is read when the row fires; toggling it during
+the fade changes nothing.
+
+Without the real lock, the cover alone left every Hyprland shortcut live
+behind it, and the global Alt+Enter bind would have opened the power menu
+instead of waking. So while `stayDark` is set, locked or not, `LockState`
+switches Hyprland into a `qs-blackout` submap defined at runtime through
+`hyprctl eval`. Its only bind is Alt+Enter: DPMS on, submap reset, then
+`shell wakeScreen`, which fades back to the desktop or the Lock screen.
+Resetting the submap inside the bind keeps the old fail-safe — if the shell
+died while dark, Alt+Enter still lights the screens and restores every
+shortcut. The submap's bind handle lives in a Lua global and is unbound
+before each redefinition, so re-entering never stacks binds; shell startup
+resets the submap. Defining it in the Hyprland config instead was rejected
+to keep the Blackout's whole behaviour in this repo.

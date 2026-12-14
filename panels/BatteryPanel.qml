@@ -1771,6 +1771,12 @@ PanelBase {
     title: "Power"
 
     IconButton {
+      name: IdleEngine.noLock ? "lock-off" : "lock"
+      iconColor: IdleEngine.noLock ? Theme.primary : Theme.text
+      onClicked: IdleEngine.noLock = !IdleEngine.noLock
+    }
+
+    IconButton {
       name: IdleEngine.caffeine ? "coffee" : "coffee-off"
       iconColor: IdleEngine.caffeine ? Theme.primary : Theme.text
       onClicked: IdleEngine.caffeine = !IdleEngine.caffeine

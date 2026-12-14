@@ -12,6 +12,7 @@ Singleton {
   property bool secure: false
   property bool blackout: false
   property bool stayDark: false
+  property bool darkLocks: true
   property bool authenticating: false
   property bool capsLock: false
   property int attempts: 0
@@ -44,6 +45,11 @@ Singleton {
 
   function dpmsOn() {
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"on\" })"])
+  }
+
+  function setDarkKeymap(dark) {
+    const enter = "if qsBlackoutBind then qsBlackoutBind:unbind() end hl.define_submap('qs-blackout', function() qsBlackoutBind = hl.bind('ALT + RETURN', function() hl.dispatch(hl.dsp.dpms({ action = 'enable' })) hl.dispatch(hl.dsp.submap('reset')) hl.exec_cmd('quickshell ipc call shell wakeScreen') end) end) hl.dispatch(hl.dsp.submap('qs-blackout'))"
+    Quickshell.execDetached(["hyprctl", "eval", dark ? enter : "hl.dispatch(hl.dsp.submap('reset'))"])
   }
 
   function noteScreen(screen) {
@@ -127,13 +133,18 @@ Singleton {
     blackoutTimer.restart()
   }
 
-  function lockDark() {
+  function suspendOnly() {
+    suspendProc.running = true
+  }
+
+  function lockDark(engageLock) {
     if (root.sessionLocked) {
       return
     }
     root.closePreview()
     Panels.close()
     root.readCaps()
+    root.darkLocks = engageLock
     root.stayDark = true
     root.blackout = true
     darkTimer.restart()
@@ -153,7 +164,7 @@ Singleton {
     if (!root.stayDark) {
       return
     }
-    if (!root.sessionLocked) {
+    if (!root.sessionLocked && root.darkLocks) {
       root.engage()
     }
     root.dpmsOff()
@@ -288,6 +299,8 @@ Singleton {
     })
   }
 
+  onStayDarkChanged: root.setDarkKeymap(root.stayDark)
+
   onSessionLockedChanged: {
     Notifs.locked = root.sessionLocked
     if (root.sessionLocked) {
@@ -298,6 +311,7 @@ Singleton {
   Component.onCompleted: {
     Quickshell.execDetached(["bash", "-lc", "loginctl show-session self -p LockedHint | grep -q yes && busctl call --system org.freedesktop.login1 /org/freedesktop/login1/session/self org.freedesktop.login1.Session SetLockedHint b false || true"])
     root.dpmsOn()
+    root.setDarkKeymap(false)
   }
 
   Timer {

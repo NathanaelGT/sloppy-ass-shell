@@ -108,3 +108,15 @@ It lives in `PersistentProperties` so it survives reloads but never a
 restart — a forgotten toggle must not keep the machine awake forever.
 Turning it off past the Suspend deadline with no input (e.g. via IPC)
 suspends on the next tick.
+
+## Addendum: No-lock hold
+
+The No-lock hold (glossary) skips the Lock stage, and the Suspend stage then
+runs plain `systemctl suspend` (`LockState.suspendOnly()`) instead of
+`lockAndSuspend()`, so the machine also wakes unlocked — the user chose this
+over keeping Suspend's lock. Dim and DPMS off still run, and after an
+unlocked wake the chain re-runs from the unlocked baseline. A session
+already locked stays locked through Suspend: the hold never removes a lock.
+Like Caffeine it lives in `PersistentProperties`, so a forgotten toggle
+dies with the next restart. Turning it off past the Lock deadline with no
+input locks on the next tick.

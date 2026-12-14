@@ -129,9 +129,16 @@ only.
 ## Power
 
 **Power menu**:
-The menu of actions that end or pause the session: lock, blackout, lock &
-suspend, reboot, shutdown.
+The menu of actions that end or pause the session: lock, lock & blackout,
+lock & suspend, reboot, shutdown. While the No-lock hold is on, the
+`Lock &` of blackout and suspend is struck through and skipped.
 _Avoid_: session menu, session shell
+
+**Power panel**:
+The menu attached to the bar's battery widget: power draw, CPU, GPU and
+memory stats, processes, and the Caffeine and No-lock hold toggles in its
+header. Not the Power menu.
+_Avoid_: battery menu, battery panel
 
 **Hold-to-confirm**:
 The destructive-action gesture: press and hold an action until it fires;
@@ -153,12 +160,13 @@ with the clock and the password field. Typing is accepted only once the
 compositor confirms the lock is secure. _Avoid_: login screen, greeter
 
 **Blackout**:
-The power menu's dark lock: the session locks, every output is switched off
-through DPMS, and the dark cover swallows every key and click — typing a
-password cannot unlock or light the screen. Alt+Enter is the only accepted
-input: it lights the outputs and returns to the normal Lock screen, ending
-the blackout. The Idle chain skips Suspend while blacked out, caffeine or
-not; lid close still suspends through logind.
+The power menu's dark lock: the session locks (unless the No-lock hold is
+on), every output is switched off through DPMS, and the dark cover swallows
+every key, click and shortcut — typing a password cannot unlock or light
+the screen. Alt+Enter is the only accepted input: it lights the outputs and
+returns to the normal Lock screen — or the desktop, if the blackout did not
+lock — ending the blackout. The Idle chain skips Suspend while blacked out,
+caffeine or not; lid close still suspends through logind.
 _Avoid_: dark mode, screen off
 
 ## Auth
@@ -280,6 +288,14 @@ The user-toggled block on the Idle chain's Suspend stage, toggled from the
 Power panel header. Dim, DPMS off and Lock still run; only Suspend is
 skipped, locked or not. Survives reloads, not restarts.
 _Avoid_: caffeine mode, keep-awake
+
+**No-lock hold**:
+The user-toggled block on every automatic or bundled lock, toggled from the
+Power panel header: the Idle chain's Lock stage is skipped, and Suspend
+(idle or the power menu's) and Blackout run without locking. A lock already
+held stays held; SUPER+L and the power menu's Lock still lock. Independent
+of the Caffeine hold. Survives reloads, not restarts.
+_Avoid_: disable lock, lock off, lock hold
 
 **Chime**:
 The arrival sound. Plays on every arrival not muted by DND (Critical
