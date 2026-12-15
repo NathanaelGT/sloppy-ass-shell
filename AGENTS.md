@@ -79,7 +79,8 @@ Hand-written Quickshell 0.3.2 config. NixOS, Hyprland, Catppuccin Mocha, `Theme.
   Exceptions: the power menu's destructive rows ignore right-click (Lock right-clicks instantly);
   the bar clock's right-click toggles the alt-time display instead of opening the dashboard; the
   Explorer's rows take no right/middle-click action (spec:61); the bar Devices button takes no
-  right/middle-click action (no single quick action, no single backing service).
+  right/middle-click action (no single quick action, no single backing service); a Devices
+  driver chip with an `editValue` right-clicks into an inline editor.
 - All menus are built on `panels/PanelBase.qml` — knobs and the MouseArea.onWheel constraint:
   docs/adr/0016.
 - `Behavior` animation properties (`duration`, `easing.type`) freeze after the Behavior's first

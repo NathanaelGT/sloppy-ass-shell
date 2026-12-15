@@ -50,11 +50,16 @@ card reports "Camera unavailable" after ~4 s, without Bun "Decoder missing".
 
 `test devicesState` dumps every row (key, name, type, battery, driver actions
 with active/busy, status) plus `lowBattery` and `editing`;
-`test devicesRefresh` re-runs every Driver's status read (the panel does this
-on open). `test devicesAction <key> <action>` runs a Driver action for real:
+`test devicesRefresh` re-runs every Driver's status read, as hovering the bar
+Devices button and opening the panel do; the REDMI read is skipped while the
+last known mode is under 5 s old (wait it out to force one).
+`test devicesAction <key> <action>` runs a Driver action for real:
 the REDMI modes (`off`/`anc`/`transparency`) are audible — announce first and
 restore the mode read from `devicesState` afterwards; a phone's `ring` really
-rings it — never without the user's go-ahead. Rename has no seam.
+rings it — never without the user's go-ahead; the Sades `rate:<ms>` and
+`stage:<i>` write the mouse's flash — restore the values from `devicesState`.
+`test devicesEdit <key> stage:<i> <dpi>` sets one DPI stage value the same way
+right-click editing does. Rename has no seam.
 
 ## Battery process list
 

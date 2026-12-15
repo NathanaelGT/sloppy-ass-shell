@@ -21,9 +21,11 @@ Singleton {
     }
   ]
   readonly property int channel: 6
+  readonly property int freshMs: 5000
 
   property string address: ""
   property int mode: -1
+  property double readAt: 0
   property int pendingMode: -1
   property string requestOpcode: ""
   property var received: []
@@ -38,6 +40,7 @@ Singleton {
     if (root.address !== device.address) {
       root.address = device.address
       root.mode = -1
+      root.readAt = 0
       root.error = ""
     }
   }
@@ -58,6 +61,9 @@ Singleton {
 
   function refresh(device) {
     root.adopt(device)
+    if (root.mode >= 0 && Date.now() - root.readAt < root.freshMs) {
+      return
+    }
     root.request(device, "09", ["ff", "ff", "ff", "ff"], -1)
   }
 
@@ -88,7 +94,7 @@ Singleton {
     root.pendingMode = pending
     root.received = []
     root.error = ""
-    linkProc.command = ["bash", "-c", "printf '%b' \"$1\" | socat -t2 -T5 - \"SOCKET-CONNECT:31:3:$2,shut-none,connect-timeout=5,retry=20,interval=0.25\" | od -An -v -tx1 -w1", "_", frame.map(b => "\\x" + b).join(""), root.sockaddr(device.address)]
+    linkProc.command = ["bash", "-c", "exec > >(stdbuf -o0 od -An -v -tx1 -w1); exec socat -t2 -T5 - \"SOCKET-CONNECT:31:3:$2,shut-none,connect-timeout=5,retry=20,interval=0.25\" < <(printf '%b' \"$1\")", "_", frame.map(b => "\\x" + b).join(""), root.sockaddr(device.address)]
     linkProc.running = true
     return true
   }
@@ -119,12 +125,14 @@ Singleton {
   function accept(reply) {
     if (root.requestOpcode === "08") {
       root.mode = root.pendingMode
+      root.readAt = Date.now()
     } else {
       const mode = root.modeFrom(reply)
       if (mode < 0 || mode >= root.modes.length) {
         root.error = "Unknown mode"
       } else {
         root.mode = mode
+        root.readAt = Date.now()
       }
     }
     root.requestOpcode = ""

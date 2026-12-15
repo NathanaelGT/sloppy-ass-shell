@@ -9,14 +9,6 @@ Singleton {
 
   readonly property string aliasFile: "$HOME/.local/state/quickshell/device-aliases.json"
   readonly property var typeOrder: ["phone", "headphones", "keyboard", "mouse", "other"]
-  readonly property var typeLabels: ({
-      phone: "Phone",
-      tablet: "Tablet",
-      headphones: "Headphones",
-      keyboard: "Keyboard",
-      mouse: "Mouse",
-      other: "Device"
-    })
   readonly property var typeGlyphs: ({
       phone: "device-mobile",
       tablet: "device-mobile",
@@ -59,26 +51,31 @@ Singleton {
       const record = root.scanned[i]
       out.push(root.makeDevice(record.key, record.rawName, record.type, record.battery, record.extra))
     }
-    out.sort((a, b) => {
+    const shown = out.filter(d => !Drivers.hides(d, out))
+    shown.sort((a, b) => {
       const byType = root.typeRank(a.type) - root.typeRank(b.type)
       return byType !== 0 ? byType : a.name.localeCompare(b.name)
     })
-    return out
+    return shown
   }
 
   readonly property bool lowBattery: root.devices.some(d => root.isLow(d.battery))
 
   function makeDevice(key, rawName, type, battery, extra) {
     const alias = root.aliases[key]
-    return Object.assign({
+    const device = Object.assign({
       key: key,
       rawName: rawName,
       name: alias ? alias : root.tidyName(rawName),
       type: type,
-      typeLabel: root.typeLabels[type] || root.typeLabels.other,
       glyph: root.typeGlyphs[type] || root.typeGlyphs.other,
       battery: battery
     }, extra)
+    const driver = battery ? null : Drivers.driverFor(device)
+    if (driver && driver.battery) {
+      device.battery = driver.battery(device)
+    }
+    return device
   }
 
   function tidyName(name) {
@@ -141,7 +138,9 @@ Singleton {
             level: f[4],
             charging: f[6] === "true"
           } : null,
-          extra: {}
+          extra: {
+            usbPath: f[1]
+          }
         })
       } else if (f[0] === "phone" && f.length >= 6) {
         const charge = parseInt(f[4])
@@ -191,7 +190,10 @@ Singleton {
     running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.refresh()
+    onTriggered: {
+      root.refresh()
+      Drivers.refreshBatteries(root.devices)
+    }
   }
 
   Process {

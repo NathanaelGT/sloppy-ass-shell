@@ -12,6 +12,9 @@ BarButton {
   active: Panels.openOn("devices", root.screen.name)
 
   onClicked: Panels.toggle("devices", root.screen.name)
+  onHoveredChanged: if (root.hovered) {
+    Drivers.refreshAll(ConnectedDevices.devices)
+  }
 
   Icon {
     anchors.centerIn: parent

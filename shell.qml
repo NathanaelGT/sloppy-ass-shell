@@ -1834,6 +1834,17 @@ ShellRoot {
       return panel.runAction(key, action)
     }
 
+    function devicesEdit(key: string, action: string, value: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("devices")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.editAction(key, action, value)
+    }
+
     function devicesRefresh(): bool {
       if (!TestDriver.active) {
         return false
@@ -1842,7 +1853,7 @@ ShellRoot {
       if (!panel || !panel.open) {
         return false
       }
-      panel.refreshDrivers()
+      Drivers.refreshAll(ConnectedDevices.devices)
       return true
     }
 

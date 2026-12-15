@@ -20,16 +20,6 @@ PanelBase {
     }
   }
 
-  function refreshDrivers() {
-    for (let i = 0; i < ConnectedDevices.devices.length; i++) {
-      const device = ConnectedDevices.devices[i]
-      const driver = Drivers.driverFor(device)
-      if (driver) {
-        driver.refresh(device)
-      }
-    }
-  }
-
   function batteryGlyph(battery) {
     if (battery.charging) {
       return "battery-charging"
@@ -67,6 +57,29 @@ PanelBase {
     return driver ? driver.run(device, actionKey) : false
   }
 
+  function editAction(key, actionKey, value) {
+    const device = ConnectedDevices.find(key)
+    const driver = Drivers.driverFor(device)
+    return driver ? driver.edit(device, actionKey, value) : false
+  }
+
+  function actionGroups(actions) {
+    const groups = []
+    for (let i = 0; i < actions.length; i++) {
+      const label = actions[i].group || ""
+      const last = groups[groups.length - 1]
+      if (last && last.label === label) {
+        last.actions.push(actions[i])
+      } else {
+        groups.push({
+          label: label,
+          actions: [actions[i]]
+        })
+      }
+    }
+    return groups
+  }
+
   function testDevicesState() {
     return {
       rows: ConnectedDevices.devices.map(d => {
@@ -87,7 +100,7 @@ PanelBase {
 
   Component.onCompleted: root.syncRowKeys()
   onOpenChanged: if (root.open) {
-    root.refreshDrivers()
+    Drivers.refreshAll(ConnectedDevices.devices)
   }
   onCancelRequested: if (root.activeEditor) {
     root.activeEditor.cancel()
@@ -129,11 +142,14 @@ PanelBase {
         readonly property var device: ConnectedDevices.find(entry.modelData)
         readonly property var driver: Drivers.driverFor(entry.device)
         readonly property var actions: entry.driver && entry.device ? entry.driver.actions(entry.device) : []
+        readonly property var groups: root.actionGroups(entry.actions)
         readonly property string status: entry.driver && entry.device ? entry.driver.status(entry.device) : ""
         readonly property var battery: entry.device ? entry.device.battery : null
         readonly property bool low: ConnectedDevices.isLow(entry.battery)
         readonly property int headerHeight: Math.round(50 * Theme.scale)
-        readonly property int actionHeight: entry.actions.length > 0 ? Math.round(36 * Theme.scale) : 0
+        readonly property int chipHeight: Math.round(26 * Theme.scale)
+        readonly property int chipGap: Math.round(6 * Theme.scale)
+        readonly property int actionHeight: entry.groups.length > 0 ? entry.groups.length * (entry.chipHeight + entry.chipGap) + Math.round(4 * Theme.scale) : 0
 
         Component.onCompleted: if (root.open && entry.driver && entry.device) {
           entry.driver.refresh(entry.device)
@@ -184,8 +200,9 @@ PanelBase {
 
           Text {
             width: parent.width
-            text: entry.status !== "" ? entry.status : entry.device ? entry.device.typeLabel : ""
-            color: entry.status !== "" ? Theme.red : Theme.subtext
+            visible: entry.status !== ""
+            text: entry.status
+            color: Theme.red
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSmall
             elide: Text.ElideRight
@@ -217,76 +234,140 @@ PanelBase {
           }
         }
 
-        Row {
-          visible: entry.actions.length > 0
+        Column {
           anchors.left: parent.left
           anchors.leftMargin: Math.round(10 * Theme.scale)
           anchors.right: parent.right
           anchors.rightMargin: Math.round(10 * Theme.scale)
           y: entry.headerHeight
-          height: Math.round(26 * Theme.scale)
-          spacing: Math.round(6 * Theme.scale)
+          spacing: entry.chipGap
 
           Repeater {
-            model: entry.actions
+            model: entry.groups
 
-            delegate: Rectangle {
-              id: chip
+            delegate: Item {
+              id: group
 
               required property var modelData
 
-              readonly property bool anyBusy: entry.driver ? entry.driver.busy : false
+              width: parent.width
+              height: entry.chipHeight
 
-              width: (parent.width - parent.spacing * (entry.actions.length - 1)) / entry.actions.length
-              height: parent.height
-              radius: height / 2
-              color: chip.modelData.active ? Theme.primary : chipMouse.containsMouse && !chip.anyBusy ? Theme.surfaceHigher : Theme.surfaceHigh
-              antialiasing: true
+              Text {
+                id: groupLabel
 
-              Behavior on color {
-                ColorAnimation {
-                  duration: 160
-                  easing.type: Easing.OutCubic
-                }
+                visible: group.modelData.label !== ""
+                width: visible ? Math.round(52 * Theme.scale) : 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: group.modelData.label
+                color: Theme.subtext
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSmall
+                elide: Text.ElideRight
               }
 
               Row {
-                anchors.centerIn: parent
-                spacing: Math.round(6 * Theme.scale)
+                anchors.left: groupLabel.right
+                anchors.right: parent.right
+                height: parent.height
+                spacing: entry.chipGap
 
-                Spinner {
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: chip.modelData.busy
-                  running: visible
-                  color: chip.modelData.active ? Theme.onAccent : Theme.text
-                }
+                Repeater {
+                  model: group.modelData.actions
 
-                Icon {
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: !chip.modelData.busy && chip.modelData.glyph !== ""
-                  name: chip.modelData.glyph
-                  color: chip.modelData.active ? Theme.onAccent : Theme.text
-                  font.pixelSize: Theme.iconSize
-                }
+                  delegate: Rectangle {
+                    id: chip
 
-                Text {
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: chip.modelData.label
-                  color: chip.modelData.active ? Theme.onAccent : Theme.text
-                  font.family: Theme.fontFamily
-                  font.pixelSize: Theme.fontSizeSmall
-                  font.bold: chip.modelData.active
-                }
-              }
+                    required property var modelData
 
-              MouseArea {
-                id: chipMouse
+                    readonly property bool anyBusy: entry.driver ? entry.driver.busy : false
+                    readonly property bool editable: chip.modelData.editValue !== undefined
 
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: chip.anyBusy ? Qt.ArrowCursor : Qt.PointingHandCursor
-                onClicked: if (!chip.anyBusy) {
-                  root.runAction(entry.modelData, chip.modelData.key)
+                    width: (parent.width - parent.spacing * (group.modelData.actions.length - 1)) / group.modelData.actions.length
+                    height: parent.height
+                    radius: height / 2
+                    color: chip.modelData.active ? Theme.primary : chipMouse.containsMouse && !chip.anyBusy ? Theme.surfaceHigher : Theme.surfaceHigh
+                    antialiasing: true
+
+                    Behavior on color {
+                      ColorAnimation {
+                        duration: 160
+                        easing.type: Easing.OutCubic
+                      }
+                    }
+
+                    Row {
+                      anchors.centerIn: parent
+                      visible: !chipEditor.editing
+                      spacing: Math.round(6 * Theme.scale)
+
+                      Spinner {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: chip.modelData.busy
+                        running: visible
+                        color: chip.modelData.active ? Theme.onAccent : Theme.text
+                      }
+
+                      Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !chip.modelData.busy && chip.modelData.glyph !== ""
+                        name: chip.modelData.glyph
+                        color: chip.modelData.active ? Theme.onAccent : Theme.text
+                        font.pixelSize: Theme.iconSize
+                      }
+
+                      Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: chip.modelData.label
+                        color: chip.modelData.active ? Theme.onAccent : Theme.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.bold: chip.modelData.active
+                      }
+                    }
+
+                    MouseArea {
+                      id: chipMouse
+
+                      anchors.fill: parent
+                      enabled: !chipEditor.editing
+                      hoverEnabled: true
+                      acceptedButtons: chip.editable ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+                      cursorShape: chip.anyBusy ? Qt.ArrowCursor : Qt.PointingHandCursor
+                      onClicked: mouse => {
+                        if (chip.anyBusy) {
+                          return
+                        }
+                        if (mouse.button === Qt.RightButton) {
+                          chipEditor.text = chip.modelData.editValue
+                          chipEditor.begin()
+                        } else {
+                          root.runAction(entry.modelData, chip.modelData.key)
+                        }
+                      }
+                    }
+
+                    EditableLabel {
+                      id: chipEditor
+
+                      anchors.fill: parent
+                      anchors.leftMargin: Math.round(10 * Theme.scale)
+                      anchors.rightMargin: Math.round(10 * Theme.scale)
+                      visible: chipEditor.editing
+                      color: chip.modelData.active ? Theme.onAccent : Theme.text
+                      onEdited: value => root.editAction(entry.modelData, chip.modelData.key, value)
+                      onEditingChanged: {
+                        if (editing) {
+                          root.activeEditor = chipEditor
+                        } else if (root.activeEditor === chipEditor) {
+                          root.activeEditor = null
+                        }
+                      }
+                      Component.onDestruction: if (root.activeEditor === chipEditor) {
+                        root.activeEditor = null
+                      }
+                    }
+                  }
                 }
               }
             }
