@@ -8,7 +8,7 @@ Singleton {
   id: root
 
   readonly property string aliasFile: "$HOME/.local/state/quickshell/device-aliases.json"
-  readonly property var typeOrder: ["phone", "headphones", "keyboard", "mouse", "other"]
+  readonly property var typeOrder: ["phone", "headphones", "mouse", "keyboard", "other"]
   readonly property var typeGlyphs: ({
       phone: "device-mobile",
       tablet: "device-mobile",
