@@ -361,3 +361,25 @@ _Avoid_: huge folder
 Reading the preview of the rows just above and below the Explorer cursor ahead
 of time, so moving the cursor shows them without a wait.
 _Avoid_: prefetch
+
+## Devices
+
+**Devices panel**:
+The menu listing every Device currently connected: name, type, icon, battery
+when the Device reports one, and whatever its Driver adds. It shows and acts
+on Devices; connecting, pairing and forgetting stay in the Bluetooth panel.
+_Avoid_: peripherals panel, gadgets panel
+
+**Device**:
+One wireless thing of the user's that is connected right now — over a USB
+dongle, Bluetooth, or KDE Connect — and therefore listed in the Devices panel.
+A phone counts only while KDE Connect can reach it. Narrower than the generic
+word: a Bluetooth panel row, an audio output, or a UPower entry is not a
+Device unless it is one of these.
+_Avoid_: peripheral (a phone is not one), gadget
+
+**Driver**:
+The per-model support that gives a Device extra info or actions beyond the
+common name, type, icon and battery — e.g. the REDMI headphones' ambient
+sound mode. A Device with no Driver shows only the common fields.
+_Avoid_: plugin, integration, handler

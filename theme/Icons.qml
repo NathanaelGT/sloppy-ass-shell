@@ -125,6 +125,8 @@ Singleton {
       "terminal": "\uebdc",
       "device-laptop": "\ueb64",
       "device-desktop": "\uea89",
+      "device-mobile": "\uea8a",
+      "mouse": "\ueaf9",
       "device-analytics": "\uee72",
       "device-desktop-analytics": "\uee77",
       "cpu": "\uef8e",

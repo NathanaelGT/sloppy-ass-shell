@@ -123,6 +123,10 @@ ShellRoot {
       Panels.toggle("bluetooth", Hypr.focusedScreenName)
     }
 
+    function devices(): void {
+      Panels.toggle("devices", Hypr.focusedScreenName)
+    }
+
     function volumePanel(): void {
       Panels.toggle("volume", Hypr.focusedScreenName)
     }
@@ -1805,6 +1809,43 @@ ShellRoot {
       return panel.pasteScan()
     }
 
+    function devicesState(): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      const panel = TestDriver.panel("devices")
+      if (!panel || !panel.open) {
+        return "{\"enabled\":true,\"open\":false}"
+      }
+      const state = panel.testDevicesState()
+      state.enabled = true
+      state.open = true
+      return JSON.stringify(state)
+    }
+
+    function devicesAction(key: string, action: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("devices")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.runAction(key, action)
+    }
+
+    function devicesRefresh(): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("devices")
+      if (!panel || !panel.open) {
+        return false
+      }
+      panel.refreshDrivers()
+      return true
+    }
+
     function bluetoothState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"
@@ -2995,6 +3036,17 @@ ShellRoot {
     panelComponent: Component {
       BluetoothPanel {
         modelData: bluetoothGate.modelData
+      }
+    }
+  }
+
+  PanelGate {
+    id: devicesGate
+
+    panelKey: "devices"
+    panelComponent: Component {
+      DevicesPanel {
+        modelData: devicesGate.modelData
       }
     }
   }

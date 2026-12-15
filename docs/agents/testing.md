@@ -46,6 +46,16 @@ only for agents), `wifiScanPaste` mirrors the paste button (real join).
 `tools/qrscan` needs `bun install` once; with the camera held elsewhere the
 card reports "Camera unavailable" after ~4 s, without Bun "Decoder missing".
 
+## Devices
+
+`test devicesState` dumps every row (key, name, type, battery, driver actions
+with active/busy, status) plus `lowBattery` and `editing`;
+`test devicesRefresh` re-runs every Driver's status read (the panel does this
+on open). `test devicesAction <key> <action>` runs a Driver action for real:
+the REDMI modes (`off`/`anc`/`transparency`) are audible — announce first and
+restore the mode read from `devicesState` afterwards; a phone's `ring` really
+rings it — never without the user's go-ahead. Rename has no seam.
+
 ## Battery process list
 
 `test procRows` dumps the rows (kind/key/name/count); `test procFilter <text>`

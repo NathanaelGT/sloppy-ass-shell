@@ -249,6 +249,9 @@ PanelWindow {
         Tray {
           screen: root.screen
         }
+        Devices {
+          screen: root.screen
+        }
         Network {
           screen: root.screen
         }
