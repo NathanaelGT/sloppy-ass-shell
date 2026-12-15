@@ -27,17 +27,18 @@ from the shell:
 ## Decision
 
 Drivers live in `drivers/`, one `pragma Singleton` per model, registered by
-one line in `services/Drivers.qml`; a Driver matches a Device by name or ID and contributes extra info
-and actions. The panel stays driver-agnostic; a Device with no match shows
-only the common fields.
+one line in `services/Drivers.qml`; a Driver matches a Device by name or ID
+and contributes extra info and actions. The panel stays driver-agnostic; a
+Device with no match shows only the common fields.
 
 The REDMI driver ports the protocol (frame building `fe dc ba c4 … ef`,
 reply framing, the TLV walk for opcode `09`) into JS. QML JS cannot open an
 RFCOMM socket, so a `Process` runs `printf '%b' <frame> | socat … | od -An -v
 -tx1 -w1` and the driver exchanges bytes as `\xNN` escapes out and hex text
 back — Quickshell's text stdin/stdout would mangle raw bytes such as `fe`/`ef`.
-The link is killed as soon as the reply frame parses. Each action (status read on panel
-open, one per mode click) opens its own short-lived link, as the script did.
+The link is killed as soon as the reply frame parses. Each action (status
+read on panel open, one per mode click) opens its own short-lived link, as
+the script did.
 The bash script is no longer used by the shell.
 
 ## Consequences

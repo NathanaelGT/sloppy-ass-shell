@@ -130,7 +130,7 @@ Singleton {
     const lines = text.split("\n")
     for (let i = 0; i < lines.length; i++) {
       const f = lines[i].split("\t")
-      if (f[0] === "input" && f.length >= 6) {
+      if (f[0] === "input" && f.length >= 7) {
         const pct = parseInt(f[5])
         out.push({
           key: "input:" + f[2],
@@ -139,7 +139,7 @@ Singleton {
           battery: f[4] !== "" || pct >= 0 ? {
             pct: pct,
             level: f[4],
-            charging: false
+            charging: f[6] === "true"
           } : null,
           extra: {}
         })

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-declare -A names types levels percents
+declare -A names types levels percents charging
 
 for dev in /sys/class/input/input*; do
   [[ $(<"$dev/id/bustype") == 0003 ]] || continue
@@ -29,6 +29,7 @@ for dev in /sys/class/input/input*; do
 
   if [[ -n $supply ]]; then
     ps=/sys/class/power_supply/$supply
+    [[ $(cat "$ps/status" 2>/dev/null) == Charging ]] && charging[$key]=true
     level=$(cat "$ps/capacity_level" 2>/dev/null)
     if [[ -r $ps/capacity ]]; then
       percents[$key]=$(<"$ps/capacity")
@@ -39,7 +40,7 @@ for dev in /sys/class/input/input*; do
 done
 
 for key in "${!names[@]}"; do
-  printf 'input\t%s\t%s\t%s\t%s\t%s\n' "$key" "${names[$key]}" "${types[$key]:-other}" "${levels[$key]:-}" "${percents[$key]:--1}"
+  printf 'input\t%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "${names[$key]}" "${types[$key]:-other}" "${levels[$key]:-}" "${percents[$key]:--1}" "${charging[$key]:-false}"
 done
 
 prop() {
