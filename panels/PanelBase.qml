@@ -114,7 +114,8 @@ PanelWindow {
   property bool captureEscape: false
   property bool dragActive: false
   readonly property bool exitCloseActive: open && dismissOnBackdrop && !root.dragActive
-  readonly property bool keepOpen: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive || root.scrollDriver.animating : false) || (root.typingActive && root.ownerFocused)
+  readonly property bool exitCloseHold: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
+  readonly property bool keepOpen: exitCloseHold || (root.scrollDriver ? root.scrollDriver.animating : false)
 
   color: "transparent"
   visible: requested || closeDelay.running
@@ -331,9 +332,12 @@ PanelWindow {
     }
   }
 
+  onExitCloseHoldChanged: if (root.exitCloseHold) {
+    root.exitCloseArmed = true
+  }
+
   onKeepOpenChanged: {
     if (root.keepOpen) {
-      root.exitCloseArmed = true
       exitTimer.stop()
     } else if (root.exitCloseArmed && root.exitCloseActive) {
       exitTimer.restart()
@@ -362,6 +366,12 @@ PanelWindow {
       }
       Panels.close()
     }
+  }
+
+  Timer {
+    id: cardResizeGrace
+
+    interval: 120
   }
 
   Timer {
@@ -425,8 +435,11 @@ PanelWindow {
     }
   }
 
-  onCardHeightChanged: if (root.open && !root.geometrySettled) {
-    geometrySettleTimer.restart()
+  onCardHeightChanged: {
+    cardResizeGrace.restart()
+    if (root.open && !root.geometrySettled) {
+      geometrySettleTimer.restart()
+    }
   }
 
   onCardWidthChanged: if (root.open && !root.geometrySettled) {
@@ -519,7 +532,12 @@ PanelWindow {
       }
 
       HoverHandler {
-        onHoveredChanged: root.cardHovered = hovered
+        onHoveredChanged: {
+          if (!hovered && cardResizeGrace.running) {
+            root.exitCloseArmed = false
+          }
+          root.cardHovered = hovered
+        }
       }
 
       BarSurface {

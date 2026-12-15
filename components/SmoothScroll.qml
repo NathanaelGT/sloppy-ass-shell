@@ -466,6 +466,7 @@ Item {
     property: "contentY"
     duration: Theme.scrollOvershootMs
     easing.type: Easing.OutCubic
+    onStopped: root.healBounds()
   }
 
   Timer {

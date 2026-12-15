@@ -69,6 +69,11 @@ ListView {
     return keys
   }
 
+  function resetLayout() {
+    internal.clear()
+    root.sync()
+  }
+
   function sameSlice(a, b, offsetA, offsetB, length) {
     for (let i = 0; i < length; i++) {
       if (a[offsetA + i] !== b[offsetB + i]) {
