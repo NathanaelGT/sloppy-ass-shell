@@ -119,5 +119,16 @@ node from `HID_PHYS` and only moves bytes.
   opens any shared URL with `ACTION_VIEW`, so WhatsApp's chat picker opens
   with the link typed in and the phone builds the preview WhatsApp Web often
   fails to load.
+- Phone files are browsable everywhere through KDE Connect's SFTP mount,
+  which lives at a random-id path under `/run/user`. The phone driver runs
+  `services/phone-mount.sh` for every reachable phone on each scan: it mounts
+  when the storage does not list within 5 s (unmounting a stale "Transport
+  endpoint is not connected" mount first) and keeps `~/Phones/<name>/Internal`
+  plus one link per other storage (its KDE Connect label) pointing into the
+  mount, so the Explorer, Strata and terminals share one stable path. Links
+  of an unreachable phone stay and dangle until it returns. The card's Files
+  chip mounts immediately and reveals `Internal` in the Explorer. Staying
+  mounted keeps the phone's SFTP server running, a small battery cost
+  accepted for zero-step browsing.
 - A persistent link was not adopted; revisit if the headphones turn out to
   push mode changes made with their own button.

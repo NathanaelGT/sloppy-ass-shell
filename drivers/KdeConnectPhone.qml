@@ -10,6 +10,8 @@ Singleton {
   property string ringing: ""
   property string rang: ""
   property string sharing: ""
+  property string opening: ""
+  property var mountQueue: []
   property var failure: ({
       phoneId: "",
       text: ""
@@ -43,6 +45,13 @@ Singleton {
         busy: root.busy && root.ringing === device.phoneId
       },
       {
+        key: "files",
+        label: "Files",
+        glyph: "folder",
+        active: false,
+        busy: root.opening === device.phoneId
+      },
+      {
         key: "send",
         label: "Send file",
         glyph: "upload",
@@ -64,6 +73,18 @@ Singleton {
   }
 
   function run(device, key) {
+    if (key === "files") {
+      if (!device.reachable) {
+        return false
+      }
+      root.opening = device.phoneId
+      root.failure = {
+        phoneId: "",
+        text: ""
+      }
+      root.mount(device)
+      return true
+    }
     if (key === "send") {
       Panels.open("explorer", Panels.targetScreen)
       return true
@@ -79,6 +100,36 @@ Singleton {
     ringProc.command = ["busctl", "--user", "call", "org.kde.kdeconnect", "/modules/kdeconnect/devices/" + device.phoneId + "/findmyphone", "org.kde.kdeconnect.device.findmyphone", "ring"]
     ringProc.running = true
     return true
+  }
+
+  function linksDir(device) {
+    return device.name.replace(/\//g, "_")
+  }
+
+  function mount(device) {
+    const queued = root.mountQueue.some(job => job.phoneId === device.phoneId)
+    if (queued || (mountProc.running && mountProc.phoneId === device.phoneId)) {
+      return
+    }
+    root.mountQueue = root.mountQueue.concat([
+      {
+        phoneId: device.phoneId,
+        dir: root.linksDir(device)
+      }
+    ])
+    root.mountNext()
+  }
+
+  function mountNext() {
+    if (mountProc.running || root.mountQueue.length === 0) {
+      return
+    }
+    const job = root.mountQueue[0]
+    root.mountQueue = root.mountQueue.slice(1)
+    mountProc.phoneId = job.phoneId
+    mountProc.dir = job.dir
+    mountProc.command = [Quickshell.shellDir + "/services/phone-mount.sh", job.phoneId, job.dir]
+    mountProc.running = true
   }
 
   function share(device, path) {
@@ -124,6 +175,41 @@ Singleton {
           text: "Ring failed"
         }
       }
+    }
+  }
+
+  Connections {
+    target: ConnectedDevices
+
+    function onPhonesChanged() {
+      for (const phone of ConnectedDevices.phones) {
+        if (phone.reachable) {
+          root.mount(phone)
+        }
+      }
+    }
+  }
+
+  Process {
+    id: mountProc
+
+    property string phoneId: ""
+    property string dir: ""
+
+    onExited: code => {
+      if (root.opening === mountProc.phoneId) {
+        root.opening = ""
+        if (code === 0) {
+          Panels.explorerReveal = Quickshell.env("HOME") + "/Phones/" + mountProc.dir + "/Internal"
+          Panels.open("explorer", Panels.targetScreen)
+        } else {
+          root.failure = {
+            phoneId: mountProc.phoneId,
+            text: "Mount failed"
+          }
+        }
+      }
+      root.mountNext()
     }
   }
 

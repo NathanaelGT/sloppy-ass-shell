@@ -63,7 +63,10 @@ rings it — never without the user's go-ahead; the Sades `rate:<ms>` and
 `test devicesEdit <key> stage:<i> <dpi>` sets one DPI stage value the same way
 right-click editing does. Rename has no seam.
 A phone's `detail` is its route (`LAN`, `Tailscale direct`, `Tailscale
-relay`); its `send` action only opens the Explorer. A received file is
+relay`); its `send` action only opens the Explorer; its `files` action
+mounts the phone (`services/phone-mount.sh`, also run per scan for every
+reachable phone) and reveals `~/Phones/<name>/Internal` in the Explorer, or
+sets the card status to "Mount failed". A received file is
 announced by `services/PhoneShares.qml`, which watches KDE Connect's
 `shareReceived` signal; fake one without the phone with `busctl --user emit
 /modules/kdeconnect/devices/<id>/share org.kde.kdeconnect.device.share
