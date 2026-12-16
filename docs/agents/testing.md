@@ -49,7 +49,8 @@ card reports "Camera unavailable" after ~4 s, without Bun "Decoder missing".
 ## Devices
 
 `test devicesState` dumps every row (key, name, type, battery, driver actions
-with active/busy, status) plus `lowBattery` and `editing`;
+with active/busy, status, detail) plus `lowBattery`, `editing`, and
+`dropActive`/`dropKey` (drag highlight and the card under the drag);
 `test devicesRefresh` re-runs every Driver's status read, as hovering the bar
 Devices button and opening the panel do; the REDMI read is skipped while the
 last known mode is under 5 s old (wait it out to force one).
@@ -60,6 +61,31 @@ rings it — never without the user's go-ahead; the Sades `rate:<ms>` and
 `stage:<i>` write the mouse's flash — restore the values from `devicesState`.
 `test devicesEdit <key> stage:<i> <dpi>` sets one DPI stage value the same way
 right-click editing does. Rename has no seam.
+A phone's `detail` is its route (`LAN`, `Tailscale direct`, `Tailscale
+relay`); its `send` action only opens the Explorer. A received file is
+announced by `services/PhoneShares.qml`, which watches KDE Connect's
+`shareReceived` signal; fake one without the phone with `busctl --user emit
+/modules/kdeconnect/devices/<id>/share org.kde.kdeconnect.device.share
+shareReceived s "file://<percent-encoded path>"`, then `test bannerInvoke
+action1` for Show in Explorer (`action0` Open launches the default app).
+Drag and drop: a drag carrying URLs over the bar Devices button opens the
+panel and outlines every card whose Driver has `drop` (phones); the card
+under the drag is tinted; a drop there sends. `test devicesDrop <key> <url>
+<imageName>` runs the drop without a drag (REAL send): a `file://` URL or path
+is sent as a file, an `http(s)` URL with a non-empty `imageName` is
+downloaded to `$XDG_RUNTIME_DIR/quickshell-phone-send/` (copies older than an
+hour are pruned on the next image) and the file sent, any other URL is
+shared as a link (opens on the phone). Real drags need `dotool` with a press
+on a Zen element, a glide onto the button, a ~1.5 s hold, a glide onto the
+card, then the release, all piped into ONE `dotool` process (each run's
+exit releases the button, turning the press into a click) (evidence and
+injector: `~/agent/quickshell/261216-1726-external-drop/`,
+`~/agent/quickshell/261216-1820-image-drop/`); Zen will not drag a
+`file://` link out of an `http://` page, so serve the file fixture as a
+`file://` page. For an image drag, use an image inside a link: the drop's
+URL list is then the link and only `-promise-url` is the image. The
+drag-reveal of the auto-hidden bar only exists off eDP-1; to test it there,
+temporarily set `autoHide: true` in `bar/Bar.qml`, drag to y=1, and revert.
 
 ## Battery process list
 
@@ -245,7 +271,7 @@ Normal-mode keys; while it is open every key is consumed. State lives in
 change; delete the file to reseed F1 with `~/dev` on the next start.
 
 Path actions: Enter on any row (file or directory) opens a modal overlay
-listing the six actions with their letters and the selection on the first;
+listing the seven actions with their letters and the selection on the first;
 `j`/`k` move it, Enter runs the selected action, Esc closes only the overlay,
 and a letter runs that action at once. While it is open every key is
 consumed. `test explorerActionOpen` mirrors Enter,
@@ -259,6 +285,16 @@ clipboard). Every action closes the Explorer. `explorerState` adds
 `code <path>`, `t` is `kitty -d <dir>`, `o` is `xdg-open <path>`, `y` is
 `wl-copy <path>`, `v` is `kitty -d <dir> -e nvim <path>`, `s` is
 `strata <dir>`; `dir` is the selected directory or a file's parent.
+`p` (Send to phone) does not close anything: it swaps the overlay to a phone
+chooser (`phoneMenu`) listing every paired KDE Connect phone in id order, F1
+for the first; an unreachable one is muted and F-key/Enter on it does
+nothing. F-keys, `j`/`k`, Enter and Esc work there; `explorerKey` passes no
+key code, so `test explorerPhoneSend <index>` stands in for F<index+1>/Enter
+(false on an offline phone). A send is REAL (`kdeconnect-cli --share`):
+announce first, check the phone's `Download/` over the KDE Connect SFTP mount
+and delete the file afterwards. A send closes only the overlay and flashes
+"Sending to <name>". `explorerState` adds `phoneMenu` and `phones`
+(name/reachable/route).
 
 Drag and drop: a row drag is a native Qt `Drag.Automatic` and has no driver
 seam, so verify it with input injection (`dotool`), announced 2 s ahead with

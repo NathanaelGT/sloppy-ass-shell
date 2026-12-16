@@ -83,5 +83,31 @@ node from `HID_PHYS` and only moves bytes.
   and `battery(device)`; `ConnectedDevices` uses it for a
   Device with no battery of its own and refreshes those drivers on its scan
   timer.
+- `status(device)` is an error line (red); an optional `detail(device)`
+  shows neutral info in its place when there is no error. The KDE Connect
+  phone driver uses it for the route: `LAN`, or `Tailscale direct`/`relay`
+  from `tailscale status --json` when the reachable address is in
+  100.64.0.0/10 (KDE Connect switches between the two on its own).
+- Phones are scanned paired, not just reachable: `ConnectedDevices.devices`
+  keeps only reachable ones, `ConnectedDevices.phones` lists all of them in
+  KDE Connect id order so the Explorer's Send-to-phone F-keys never shift.
+  Files received from a phone are announced by `services/PhoneShares.qml`
+  (a `dbus-monitor` on `shareReceived`, one detached `notify-send -A`
+  script per file), so the shell also depends on `dbus-monitor`, `stdbuf`,
+  `jq` and `tailscale`.
+- A Driver may supply `drop(device, urls, imageName)` to accept a drag from
+  another app (prototype: `.scratch/devices/issues/01-external-drop-prototype.md`).
+  The bar Devices button opens the panel when such a drag enters it
+  (`Panels.deviceDrag` carries the outline across), and one `DropArea` over
+  the panel finds the card under the drag. Zen sends a `file://` URL for a
+  file, the URL for a link, and `image/*` formats for an image, whose URL
+  list holds the surrounding link when the image sits in one (X posts), so
+  the image URL is read from Mozilla's `-promise-url` instead;
+  the phone driver sends files, shares links, and downloads images (named
+  from Mozilla's `-promise-dest-filename`) to a runtime-dir temp copy before
+  sending, so the image is kept only on the phone. All sends, the Explorer's
+  included, go through `services/phone-send.sh`. An auto-hidden bar
+  (HDMI-A-1) reveals while any drag is over its top strip, since its hover
+  reveal gets no pointer events during a drag.
 - A persistent link was not adopted; revisit if the headphones turn out to
   push mode changes made with their own button.

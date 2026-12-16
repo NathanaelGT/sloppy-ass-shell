@@ -12,6 +12,19 @@ BarButton {
   active: Panels.openOn("devices", root.screen.name)
 
   onClicked: Panels.toggle("devices", root.screen.name)
+
+  DropArea {
+    anchors.fill: parent
+    onEntered: drag => {
+      drag.accepted = drag.hasUrls
+      if (drag.hasUrls) {
+        Panels.deviceDrag = true
+        Panels.open("devices", root.screen.name)
+      }
+    }
+    onExited: Panels.deviceDrag = false
+    onDropped: Panels.deviceDrag = false
+  }
   onHoveredChanged: if (root.hovered) {
     Drivers.refreshAll(ConnectedDevices.devices)
   }

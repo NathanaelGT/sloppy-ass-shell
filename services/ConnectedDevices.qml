@@ -49,7 +49,9 @@ Singleton {
     }
     for (let i = 0; i < root.scanned.length; i++) {
       const record = root.scanned[i]
-      out.push(root.makeDevice(record.key, record.rawName, record.type, record.battery, record.extra))
+      if (record.extra.reachable !== false) {
+        out.push(root.makeDevice(record.key, record.rawName, record.type, record.battery, record.extra))
+      }
     }
     const shown = out.filter(d => !Drivers.hides(d, out))
     shown.sort((a, b) => {
@@ -58,6 +60,8 @@ Singleton {
     })
     return shown
   }
+
+  readonly property var phones: root.scanned.filter(record => record.extra.phoneId).map(record => root.makeDevice(record.key, record.rawName, record.type, record.battery, record.extra)).sort((a, b) => a.phoneId.localeCompare(b.phoneId))
 
   readonly property bool lowBattery: root.devices.some(d => root.isLow(d.battery))
 
@@ -142,7 +146,7 @@ Singleton {
             usbPath: f[1]
           }
         })
-      } else if (f[0] === "phone" && f.length >= 6) {
+      } else if (f[0] === "phone" && f.length >= 8) {
         const charge = parseInt(f[4])
         out.push({
           key: "phone:" + f[1],
@@ -154,7 +158,9 @@ Singleton {
             charging: f[5] === "true"
           } : null,
           extra: {
-            phoneId: f[1]
+            phoneId: f[1],
+            reachable: f[6] === "true",
+            route: f[7]
           }
         })
       }

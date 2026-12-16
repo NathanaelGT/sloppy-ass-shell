@@ -10,6 +10,8 @@ Singleton {
   readonly property string panel: openState.name
   readonly property string screenName: openState.screen
   property string lastPanelScreen: ""
+  property string explorerReveal: ""
+  property bool deviceDrag: false
   readonly property string targetScreen: openState.screen.length > 0 ? openState.screen : lastPanelScreen
   property var prewarmState: ({
       name: ""

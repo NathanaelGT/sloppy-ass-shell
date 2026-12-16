@@ -10,8 +10,11 @@ PanelBase {
 
   property var rowKeys: []
   property var activeEditor: null
+  property string dropKey: ""
+  readonly property bool dropActive: Panels.deviceDrag || dropArea.containsDrag
 
   cancelItem: root.activeEditor
+  dragActive: root.dropActive
 
   function syncRowKeys() {
     const keys = ConnectedDevices.devices.map(d => d.key)
@@ -80,6 +83,50 @@ PanelBase {
     return groups
   }
 
+  function droppable(key) {
+    const device = ConnectedDevices.find(key)
+    const driver = Drivers.driverFor(device)
+    return !!driver && !!driver.drop
+  }
+
+  function dropKeyAt(x, y) {
+    for (let i = 0; i < cardRepeater.count; i++) {
+      const card = cardRepeater.itemAt(i)
+      const point = dropArea.mapToItem(card, x, y)
+      if (card && card.contains(point) && root.droppable(card.modelData)) {
+        return card.modelData
+      }
+    }
+    return ""
+  }
+
+  function isImage(drop) {
+    return drop.formats.some(f => f.indexOf("image/") === 0)
+  }
+
+  function mozString(drop, format) {
+    return drop.formats.indexOf(format) >= 0 ? String(drop.getDataAsString(format)).replace(/\u0000/g, "") : ""
+  }
+
+  function imageName(drop, url) {
+    if (!root.isImage(drop)) {
+      return ""
+    }
+    const base = url.replace(/[?#].*$/, "").replace(/\/+$/, "")
+    return root.mozString(drop, "application/x-moz-file-promise-dest-filename") || decodeURIComponent(base.slice(base.lastIndexOf("/") + 1)) || "image"
+  }
+
+  function dropUrls(drop) {
+    const imageUrl = root.isImage(drop) ? root.mozString(drop, "application/x-moz-file-promise-url") : ""
+    return imageUrl ? [imageUrl] : drop.urls.map(String)
+  }
+
+  function dropOn(key, urls, imageName) {
+    const device = ConnectedDevices.find(key)
+    const driver = Drivers.driverFor(device)
+    return !!driver && !!driver.drop && driver.drop(device, urls, imageName)
+  }
+
   function testDevicesState() {
     return {
       rows: ConnectedDevices.devices.map(d => {
@@ -90,11 +137,14 @@ PanelBase {
           type: d.type,
           battery: d.battery,
           actions: driver ? driver.actions(d) : [],
-          status: driver ? driver.status(d) : ""
+          status: driver ? driver.status(d) : "",
+          detail: driver && driver.detail ? driver.detail(d) : ""
         }
       }),
       lowBattery: ConnectedDevices.lowBattery,
-      editing: root.activeEditor !== null
+      editing: root.activeEditor !== null,
+      dropActive: root.dropActive,
+      dropKey: root.dropKey
     }
   }
 
@@ -117,6 +167,27 @@ PanelBase {
     }
   }
 
+  overlayData: DropArea {
+    id: dropArea
+
+    anchors.fill: parent
+    onEntered: drag => {
+      drag.accepted = drag.hasUrls
+      root.dropKey = root.dropKeyAt(drag.x, drag.y)
+    }
+    onPositionChanged: drag => root.dropKey = root.dropKeyAt(drag.x, drag.y)
+    onExited: root.dropKey = ""
+    onDropped: drop => {
+      const key = root.dropKeyAt(drop.x, drop.y)
+      const urls = root.dropUrls(drop)
+      root.dropKey = ""
+      Panels.deviceDrag = false
+      if (key.length > 0 && urls.length > 0 && root.dropOn(key, urls, root.imageName(drop, urls[0]))) {
+        drop.accept(Qt.CopyAction)
+      }
+    }
+  }
+
   PanelHeader {
     title: "Devices"
   }
@@ -132,6 +203,8 @@ PanelBase {
     spacing: Math.round(6 * Theme.scale)
 
     Repeater {
+      id: cardRepeater
+
       model: root.rowKeys
 
       delegate: Rectangle {
@@ -144,12 +217,15 @@ PanelBase {
         readonly property var actions: entry.driver && entry.device ? entry.driver.actions(entry.device) : []
         readonly property var groups: root.actionGroups(entry.actions)
         readonly property string status: entry.driver && entry.device ? entry.driver.status(entry.device) : ""
+        readonly property string detail: entry.driver && entry.device && entry.driver.detail ? entry.driver.detail(entry.device) : ""
         readonly property var battery: entry.device ? entry.device.battery : null
         readonly property bool low: ConnectedDevices.isLow(entry.battery)
         readonly property int headerHeight: Math.round(50 * Theme.scale)
         readonly property int chipHeight: Math.round(26 * Theme.scale)
         readonly property int chipGap: Math.round(6 * Theme.scale)
         readonly property int actionHeight: entry.groups.length > 0 ? entry.groups.length * (entry.chipHeight + entry.chipGap) + Math.round(4 * Theme.scale) : 0
+        readonly property bool dropTarget: root.dropActive && root.droppable(entry.modelData)
+        readonly property bool dropHover: root.dropKey === entry.modelData
 
         Component.onCompleted: if (root.open && entry.driver && entry.device) {
           entry.driver.refresh(entry.device)
@@ -158,7 +234,9 @@ PanelBase {
         width: parent.width
         height: entry.headerHeight + entry.actionHeight
         radius: Theme.rowRadius
-        color: Theme.surface
+        color: entry.dropHover ? Qt.tint(Theme.surface, Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.22)) : Theme.surface
+        border.width: entry.dropTarget ? Math.round(2 * Theme.scale) : 0
+        border.color: Theme.primary
         antialiasing: true
 
         Icon {
@@ -200,9 +278,9 @@ PanelBase {
 
           Text {
             width: parent.width
-            visible: entry.status !== ""
-            text: entry.status
-            color: Theme.red
+            visible: text !== ""
+            text: entry.status !== "" ? entry.status : entry.detail
+            color: entry.status !== "" ? Theme.red : Theme.subtext
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeSmall
             elide: Text.ElideRight

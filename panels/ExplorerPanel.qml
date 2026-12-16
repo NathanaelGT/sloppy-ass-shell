@@ -5,6 +5,7 @@ import QtQml.WorkerScript
 import "../theme"
 import "../components"
 import "../services"
+import "../drivers"
 
 PanelBase {
   id: root
@@ -171,6 +172,7 @@ PanelBase {
   property int bookmarkSelection: 0
   property bool actionOpen: false
   property int actionSelection: 0
+  property bool phoneMenu: false
   readonly property var sortKeys: ({
       n: "name",
       m: "mtime",
@@ -226,6 +228,12 @@ PanelBase {
       icon: "app-window",
       label: "Open in Strata",
       argv: (path, dir) => ["strata", dir]
+    },
+    {
+      letter: "p",
+      icon: "upload",
+      label: "Send to phone",
+      phones: true
     }
   ]
   property string flashText: ""
@@ -984,6 +992,7 @@ PanelBase {
     root.bookmarkSelection = 0
     root.actionOpen = false
     root.actionSelection = 0
+    root.phoneMenu = false
     root.flashText = ""
     root.countCache = ({})
     root.probeCache = ({})
@@ -991,6 +1000,17 @@ PanelBase {
     ExplorerDir.clearCountQueue()
     ExplorerDir.clearProbeQueue()
     root.clearSearch()
+  }
+
+  function takeReveal() {
+    const reveal = Panels.explorerReveal
+    if (reveal.length === 0) {
+      return false
+    }
+    Panels.explorerReveal = ""
+    root.cursorMemory[root.parentOf(reveal)] = root.baseName(reveal)
+    root.openAt(root.parentOf(reveal))
+    return true
   }
 
   function openAt(path) {
@@ -2471,6 +2491,7 @@ PanelBase {
     }
     root.actionOpen = true
     root.actionSelection = 0
+    root.phoneMenu = false
     return true
   }
 
@@ -2479,6 +2500,7 @@ PanelBase {
       return false
     }
     root.actionOpen = false
+    root.phoneMenu = false
     root.disarmExitClose()
     return true
   }
@@ -2487,7 +2509,8 @@ PanelBase {
     if (!root.actionOpen) {
       return false
     }
-    const next = Math.max(0, Math.min(root.pathActions.length - 1, root.actionSelection + delta))
+    const count = root.phoneMenu ? ConnectedDevices.phones.length : root.pathActions.length
+    const next = Math.max(0, Math.min(count - 1, root.actionSelection + delta))
     if (next === root.actionSelection) {
       return false
     }
@@ -2519,6 +2542,10 @@ PanelBase {
   }
 
   function runAction(letter) {
+    const action = root.actionFor(letter)
+    if (action && action.phones) {
+      return root.openPhoneMenu()
+    }
     const argv = root.actionArgv(letter)
     if (!argv) {
       return false
@@ -2529,7 +2556,46 @@ PanelBase {
     return true
   }
 
+  function openPhoneMenu() {
+    if (!root.actionOpen || root.phoneMenu) {
+      return false
+    }
+    root.phoneMenu = true
+    root.actionSelection = 0
+    ConnectedDevices.refresh()
+    return true
+  }
+
+  function sendToPhone(index) {
+    const phone = ConnectedDevices.phones[index]
+    if (!root.phoneMenu || !phone || !phone.reachable || !KdeConnectPhone.share(phone, root.actionTarget())) {
+      return false
+    }
+    root.closeActionOverlay()
+    root.flashText = "Sending to " + phone.name
+    flashTimer.restart()
+    return true
+  }
+
+  function handlePhoneKey(text, key) {
+    if (key >= Qt.Key_F1 && key <= Qt.Key_F12) {
+      root.sendToPhone(key - Qt.Key_F1)
+    } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      root.sendToPhone(root.actionSelection)
+    } else if (text === "j" || key === Qt.Key_Down) {
+      root.moveActionSelection(1)
+    } else if (text === "k" || key === Qt.Key_Up) {
+      root.moveActionSelection(-1)
+    } else if (key === Qt.Key_Escape) {
+      root.closeActionOverlay()
+    }
+    return true
+  }
+
   function handleActionKey(text, key) {
+    if (root.phoneMenu) {
+      return root.handlePhoneKey(text, key)
+    }
     if (key === Qt.Key_Return || key === Qt.Key_Enter) {
       const current = root.pathActions[root.actionSelection]
       if (current) {
@@ -3270,6 +3336,12 @@ PanelBase {
       actionPath: root.actionTarget(),
       actionLetters: root.pathActions.map(action => action.letter),
       actionLabels: root.pathActions.map(action => action.label),
+      phoneMenu: root.phoneMenu,
+      phones: ConnectedDevices.phones.map(phone => ({
+            name: phone.name,
+            reachable: phone.reachable,
+            route: phone.route
+          })),
       flash: root.flashText,
       searchOpen: root.searchOpen,
       searchQuery: root.searchQuery,
@@ -3513,6 +3585,10 @@ PanelBase {
     return root.closeActionOverlay()
   }
 
+  function testPhoneSend(index) {
+    return root.sendToPhone(index)
+  }
+
   function testKey(text) {
     return root.handleKey(text, false, 0)
   }
@@ -3571,7 +3647,9 @@ PanelBase {
 
   onOpened: {
     root.reset()
-    root.openAt(root.startDir)
+    if (!root.takeReveal()) {
+      root.openAt(root.startDir)
+    }
     root.activeScroll = currentColumn.scrollDriver
     Bookmarks.refreshExistence()
   }
@@ -3666,6 +3744,16 @@ PanelBase {
 
     function onProbeReady(path, count) {
       root.receiveProbe(path, count)
+    }
+  }
+
+  Connections {
+    target: Panels
+
+    function onExplorerRevealChanged() {
+      if (root.open) {
+        root.takeReveal()
+      }
     }
   }
 
@@ -4884,16 +4972,21 @@ PanelBase {
     ModalListCard {
       anchors.fill: parent
       visible: root.actionOpen
-      kicker: "Path actions"
+      kicker: root.phoneMenu ? "Send to phone" : "Path actions"
       title: root.baseName(root.actionTarget())
       subtitle: root.parentOf(root.actionTarget())
       headerIcon: MaterialIcons.url(root.baseName(root.actionTarget()), root.actionIsDir())
-      hint: "j/k move · Enter run · Esc close"
+      hint: root.phoneMenu ? "F-key or Enter send · j/k move · Esc close" : "j/k move · Enter run · Esc close"
       maxWidth: Math.round(480 * Theme.scale)
       keyWidth: Math.round(24 * Theme.scale)
       rowHeight: root.rowHeight
       selection: root.actionSelection
-      entries: root.pathActions.map(action => ({
+      entries: root.phoneMenu ? ConnectedDevices.phones.map((phone, index) => ({
+            key: "F" + (index + 1),
+            icon: phone.glyph,
+            text: phone.name + " · " + (phone.reachable ? phone.route || "online" : "offline"),
+            muted: !phone.reachable
+          })) : root.pathActions.map(action => ({
             key: action.letter,
             icon: action.icon,
             text: action.label

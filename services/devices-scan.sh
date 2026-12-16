@@ -47,16 +47,41 @@ prop() {
   busctl --user get-property org.kde.kdeconnect "$1" "$2" "$3" 2>/dev/null | cut -d' ' -f2-
 }
 
-ids=$(busctl --user call org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon devices bb true true 2>/dev/null) || exit 0
+tailnet=""
+route() {
+  if [[ ! $1 =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]]; then
+    echo LAN
+    return
+  fi
+  [[ -n $tailnet ]] || tailnet=$(tailscale status --json 2>/dev/null)
+  local direct
+  direct=$(jq -r --arg ip "$1" '[.Peer[] | select(.TailscaleIPs | index($ip)) | .CurAddr][0] // ""' <<<"$tailnet" 2>/dev/null)
+  if [[ -n $direct ]]; then
+    echo "Tailscale direct"
+  else
+    echo "Tailscale relay"
+  fi
+}
+
+ids=$(busctl --user call org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon devices bb false true 2>/dev/null) || exit 0
 read -ra words <<<"$ids"
 for id in "${words[@]:2}"; do
   id=${id//\"/}
   path=/modules/kdeconnect/devices/$id
   name=$(prop "$path" org.kde.kdeconnect.device name)
   type=$(prop "$path" org.kde.kdeconnect.device type)
-  charge=$(prop "$path/battery" org.kde.kdeconnect.device.battery charge)
-  charging=$(prop "$path/battery" org.kde.kdeconnect.device.battery isCharging)
+  reachable=$(prop "$path" org.kde.kdeconnect.device isReachable)
+  charge=-1
+  charging=false
+  via=""
+  if [[ $reachable == true ]]; then
+    charge=$(prop "$path/battery" org.kde.kdeconnect.device.battery charge)
+    charging=$(prop "$path/battery" org.kde.kdeconnect.device.battery isCharging)
+    address=$(prop "$path" org.kde.kdeconnect.device reachableAddresses | cut -d' ' -f2)
+    address=${address//\"/}
+    [[ -z $address ]] || via=$(route "$address")
+  fi
   name=${name#\"}
   type=${type#\"}
-  printf 'phone\t%s\t%s\t%s\t%s\t%s\n' "$id" "${name%\"}" "${type%\"}" "${charge:--1}" "${charging:-false}"
+  printf 'phone\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "${name%\"}" "${type%\"}" "${charge:--1}" "${charging:-false}" "${reachable:-false}" "$via"
 done

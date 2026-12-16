@@ -2,13 +2,18 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../services"
 
 Singleton {
   id: root
 
   property string ringing: ""
   property string rang: ""
-  property string failed: ""
+  property string sharing: ""
+  property var failure: ({
+      phoneId: "",
+      text: ""
+    })
   readonly property bool busy: ringProc.running
 
   function matches(device) {
@@ -23,25 +28,61 @@ Singleton {
         glyph: "bell-ringing",
         active: root.rang === device.phoneId,
         busy: root.busy && root.ringing === device.phoneId
+      },
+      {
+        key: "send",
+        label: "Send file",
+        glyph: "upload",
+        active: false,
+        busy: shareProc.running && root.sharing === device.phoneId
       }
     ]
   }
 
   function status(device) {
-    return root.failed === device.phoneId ? "Ring failed" : ""
+    return root.failure.phoneId === device.phoneId ? root.failure.text : ""
+  }
+
+  function detail(device) {
+    return shareProc.running && root.sharing === device.phoneId ? "Sending…" : (device.route || "")
   }
 
   function refresh(device) {
   }
 
   function run(device, key) {
+    if (key === "send") {
+      Panels.open("explorer", Panels.targetScreen)
+      return true
+    }
     if (key !== "ring" || root.busy) {
       return false
     }
     root.ringing = device.phoneId
-    root.failed = ""
+    root.failure = {
+      phoneId: "",
+      text: ""
+    }
     ringProc.command = ["busctl", "--user", "call", "org.kde.kdeconnect", "/modules/kdeconnect/devices/" + device.phoneId + "/findmyphone", "org.kde.kdeconnect.device.findmyphone", "ring"]
     ringProc.running = true
+    return true
+  }
+
+  function share(device, path) {
+    return root.drop(device, [path], "")
+  }
+
+  function drop(device, urls, imageName) {
+    if (!device.reachable || shareProc.running || urls.length === 0) {
+      return false
+    }
+    root.sharing = device.phoneId
+    root.failure = {
+      phoneId: "",
+      text: ""
+    }
+    shareProc.command = [Quickshell.shellDir + "/services/phone-send.sh", device.phoneId, imageName].concat(urls)
+    shareProc.running = true
     return true
   }
 
@@ -53,7 +94,23 @@ Singleton {
         root.rang = root.ringing
         rangTimer.restart()
       } else {
-        root.failed = root.ringing
+        root.failure = {
+          phoneId: root.ringing,
+          text: "Ring failed"
+        }
+      }
+    }
+  }
+
+  Process {
+    id: shareProc
+
+    onExited: code => {
+      if (code !== 0) {
+        root.failure = {
+          phoneId: root.sharing,
+          text: "Send failed"
+        }
       }
     }
   }

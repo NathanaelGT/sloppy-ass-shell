@@ -22,6 +22,7 @@ ShellRoot {
 
   QtObject {
     property bool engineKeepalive: IdleEngine.running
+    property bool phoneSharesKeepalive: PhoneShares.listening
   }
 
   function workToast(urgency, title, body) {
@@ -149,6 +150,11 @@ ShellRoot {
 
     function explorer(): void {
       Panels.toggle("explorer", Hypr.focusedScreenName)
+    }
+
+    function explorerReveal(path: string): void {
+      Panels.explorerReveal = path
+      Panels.open("explorer", Panels.panel === "explorer" ? Panels.screenName : Hypr.focusedScreenName)
     }
 
     function close(): void {
@@ -1242,6 +1248,10 @@ ShellRoot {
       return root.explorerCall(panel => panel.testActionClose()) === true
     }
 
+    function explorerPhoneSend(index: int): bool {
+      return root.explorerCall(panel => panel.testPhoneSend(index)) === true
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"
@@ -1843,6 +1853,17 @@ ShellRoot {
         return false
       }
       return panel.editAction(key, action, value)
+    }
+
+    function devicesDrop(key: string, url: string, imageName: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("devices")
+      if (!panel || !panel.open) {
+        return false
+      }
+      return panel.dropOn(key, [url], imageName)
     }
 
     function devicesRefresh(): bool {
