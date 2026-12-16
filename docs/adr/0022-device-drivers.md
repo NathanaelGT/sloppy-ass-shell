@@ -102,7 +102,10 @@ node from `HID_PHYS` and only moves bytes.
   the panel finds the card under the drag. Zen sends a `file://` URL for a
   file, the URL for a link, and `image/*` formats for an image, whose URL
   list holds the surrounding link when the image sits in one (X posts), so
-  the image URL is read from Mozilla's `-promise-url` instead;
+  the image URL is read from Mozilla's `-promise-url` instead. A `blob:` or
+  `data:` image URL (WhatsApp Web) only lives inside the browser, so its
+  `image/png` drag bytes are written to the runtime-dir temp folder and sent
+  as `<name>.png` (Zen's `image/jpeg` bytes are a lossy re-encode);
   the phone driver sends files, shares links, and downloads images (named
   from Mozilla's `-promise-dest-filename`) to a runtime-dir temp copy before
   sending, so the image is kept only on the phone. All sends, the Explorer's

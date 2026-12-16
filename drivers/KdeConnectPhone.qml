@@ -15,6 +15,7 @@ Singleton {
       text: ""
     })
   readonly property bool busy: ringProc.running
+  readonly property string stash: Quickshell.env("XDG_RUNTIME_DIR") + "/quickshell-phone-send"
 
   function matches(device) {
     return !!device.phoneId
@@ -72,7 +73,7 @@ Singleton {
     return root.drop(device, [path], "")
   }
 
-  function drop(device, urls, imageName) {
+  function drop(device, urls, imageName, imageData) {
     if (!device.reachable || shareProc.running || urls.length === 0) {
       return false
     }
@@ -81,9 +82,20 @@ Singleton {
       phoneId: "",
       text: ""
     }
-    shareProc.command = [Quickshell.shellDir + "/services/phone-send.sh", device.phoneId, imageName].concat(urls)
+    if (imageData) {
+      imageFile.path = root.stash + "/drop-" + Date.now() + ".png"
+      imageFile.setData(imageData)
+    }
+    shareProc.command = [Quickshell.shellDir + "/services/phone-send.sh", device.phoneId, imageName].concat(imageData ? [imageFile.path] : urls)
     shareProc.running = true
     return true
+  }
+
+  FileView {
+    id: imageFile
+
+    blockWrites: true
+    preload: false
   }
 
   Process {

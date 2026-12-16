@@ -83,7 +83,10 @@ injector: `~/agent/quickshell/261216-1726-external-drop/`,
 `~/agent/quickshell/261216-1820-image-drop/`); Zen will not drag a
 `file://` link out of an `http://` page, so serve the file fixture as a
 `file://` page. For an image drag, use an image inside a link: the drop's
-URL list is then the link and only `-promise-url` is the image. The
+URL list is then the link and only `-promise-url` is the image. For a
+`blob:` image, load it with `URL.createObjectURL` in the fixture page; the
+drop writes the drag's `image/png` bytes to the temp folder (the
+`devicesDrop` seam cannot carry bytes, so this needs a real drag). The
 drag-reveal of the auto-hidden bar only exists off eDP-1; to test it there,
 temporarily set `autoHide: true` in `bar/Bar.qml`, drag to y=1, and revert.
 

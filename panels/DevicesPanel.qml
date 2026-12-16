@@ -108,12 +108,22 @@ PanelBase {
     return drop.formats.indexOf(format) >= 0 ? String(drop.getDataAsString(format)).replace(/\u0000/g, "") : ""
   }
 
+  function isInline(url) {
+    return !/^(https?|file):/i.test(url)
+  }
+
   function imageName(drop, url) {
     if (!root.isImage(drop)) {
       return ""
     }
     const base = url.replace(/[?#].*$/, "").replace(/\/+$/, "")
-    return root.mozString(drop, "application/x-moz-file-promise-dest-filename") || decodeURIComponent(base.slice(base.lastIndexOf("/") + 1)) || "image"
+    const name = root.mozString(drop, "application/x-moz-file-promise-dest-filename") || decodeURIComponent(base.slice(base.lastIndexOf("/") + 1)) || "image"
+    return root.isInline(url) ? name.replace(/\.[^.]*$/, "") + ".png" : name
+  }
+
+  function inlineImage(drop, url) {
+    const pixels = root.isImage(drop) && root.isInline(url) ? drop.getDataAsArrayBuffer("image/png") : null
+    return pixels && pixels.byteLength > 0 ? pixels : null
   }
 
   function dropUrls(drop) {
@@ -121,10 +131,10 @@ PanelBase {
     return imageUrl ? [imageUrl] : drop.urls.map(String)
   }
 
-  function dropOn(key, urls, imageName) {
+  function dropOn(key, urls, imageName, imageData) {
     const device = ConnectedDevices.find(key)
     const driver = Drivers.driverFor(device)
-    return !!driver && !!driver.drop && driver.drop(device, urls, imageName)
+    return !!driver && !!driver.drop && driver.drop(device, urls, imageName, imageData)
   }
 
   function testDevicesState() {
@@ -182,7 +192,7 @@ PanelBase {
       const urls = root.dropUrls(drop)
       root.dropKey = ""
       Panels.deviceDrag = false
-      if (key.length > 0 && urls.length > 0 && root.dropOn(key, urls, root.imageName(drop, urls[0]))) {
+      if (key.length > 0 && urls.length > 0 && root.dropOn(key, urls, root.imageName(drop, urls[0]), root.inlineImage(drop, urls[0]))) {
         drop.accept(Qt.CopyAction)
       }
     }

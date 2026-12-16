@@ -8,12 +8,18 @@ shift 2
 stash=${XDG_RUNTIME_DIR:-/tmp}/quickshell-phone-send
 status=0
 for url in "$@"; do
-  if [[ -n $image && $url =~ ^https?:// ]]; then
+  if [[ $url == blob:* || $url == data:* ]]; then
+    status=1
+    continue
+  fi
+  if [[ -n $image && ( $url =~ ^https?:// || $url == "$stash"/drop-* ) ]]; then
     mkdir -p "$stash"
     find "$stash" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} +
     dir=$(mktemp -d "$stash/XXXXXX")
     target=$dir/${image//\//_}
-    if ! curl -fsSL --max-time 60 -o "$target" "$url"; then
+    if [[ $url == "$stash"/drop-* ]]; then
+      mv "$url" "$target" || { status=1; continue; }
+    elif ! curl -fsSL --max-time 60 -o "$target" "$url"; then
       status=1
       continue
     fi
