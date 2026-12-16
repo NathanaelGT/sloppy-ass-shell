@@ -11,6 +11,8 @@ PanelBase {
   property var rowKeys: []
   property var activeEditor: null
   property string dropKey: ""
+  property string dropZone: ""
+  property bool dropLink: false
   readonly property bool dropActive: Panels.deviceDrag || dropArea.containsDrag
 
   cancelItem: root.activeEditor
@@ -89,15 +91,44 @@ PanelBase {
     return !!driver && !!driver.drop
   }
 
-  function dropKeyAt(x, y) {
+  function dropCardAt(x, y) {
     for (let i = 0; i < cardRepeater.count; i++) {
       const card = cardRepeater.itemAt(i)
-      const point = dropArea.mapToItem(card, x, y)
-      if (card && card.contains(point) && root.droppable(card.modelData)) {
-        return card.modelData
+      if (card && card.contains(dropArea.mapToItem(card, x, y)) && root.droppable(card.modelData)) {
+        return card
       }
     }
-    return ""
+    return null
+  }
+
+  function isLinkDrag(drag) {
+    return !root.isImage(drag) && drag.urls.length > 0 && drag.urls.every(url => /^https?:/i.test(String(url)))
+  }
+
+  function linkTargets(key) {
+    const driver = Drivers.driverFor(ConnectedDevices.find(key))
+    return root.dropLink && driver && driver.linkTargets ? driver.linkTargets : []
+  }
+
+  function dropZoneAt(card, x, y) {
+    const targets = card ? root.linkTargets(card.modelData) : []
+    if (targets.length === 0) {
+      return ""
+    }
+    const slot = Math.floor(dropArea.mapToItem(card, x, y).x / card.width * targets.length)
+    return targets[Math.max(0, Math.min(targets.length - 1, slot))].key
+  }
+
+  function trackDrag(x, y) {
+    const card = root.dropCardAt(x, y)
+    root.dropKey = card ? card.modelData : ""
+    root.dropZone = root.dropZoneAt(card, x, y)
+  }
+
+  function endDrag() {
+    root.dropKey = ""
+    root.dropZone = ""
+    root.dropLink = false
   }
 
   function isImage(drop) {
@@ -131,10 +162,10 @@ PanelBase {
     return imageUrl ? [imageUrl] : drop.urls.map(String)
   }
 
-  function dropOn(key, urls, imageName, imageData) {
+  function dropOn(key, urls, imageName, imageData, linkTarget) {
     const device = ConnectedDevices.find(key)
     const driver = Drivers.driverFor(device)
-    return !!driver && !!driver.drop && driver.drop(device, urls, imageName, imageData)
+    return !!driver && !!driver.drop && driver.drop(device, urls, imageName, imageData, linkTarget)
   }
 
   function testDevicesState() {
@@ -154,7 +185,8 @@ PanelBase {
       lowBattery: ConnectedDevices.lowBattery,
       editing: root.activeEditor !== null,
       dropActive: root.dropActive,
-      dropKey: root.dropKey
+      dropKey: root.dropKey,
+      dropZone: root.dropZone
     }
   }
 
@@ -183,16 +215,19 @@ PanelBase {
     anchors.fill: parent
     onEntered: drag => {
       drag.accepted = drag.hasUrls
-      root.dropKey = root.dropKeyAt(drag.x, drag.y)
+      root.dropLink = drag.hasUrls && root.isLinkDrag(drag)
+      root.trackDrag(drag.x, drag.y)
     }
-    onPositionChanged: drag => root.dropKey = root.dropKeyAt(drag.x, drag.y)
-    onExited: root.dropKey = ""
+    onPositionChanged: drag => root.trackDrag(drag.x, drag.y)
+    onExited: root.endDrag()
     onDropped: drop => {
-      const key = root.dropKeyAt(drop.x, drop.y)
+      const card = root.dropCardAt(drop.x, drop.y)
+      const key = card ? card.modelData : ""
+      const zone = root.dropZoneAt(card, drop.x, drop.y)
       const urls = root.dropUrls(drop)
-      root.dropKey = ""
+      root.endDrag()
       Panels.deviceDrag = false
-      if (key.length > 0 && urls.length > 0 && root.dropOn(key, urls, root.imageName(drop, urls[0]), root.inlineImage(drop, urls[0]))) {
+      if (key.length > 0 && urls.length > 0 && root.dropOn(key, urls, root.imageName(drop, urls[0]), root.inlineImage(drop, urls[0]), zone)) {
         drop.accept(Qt.CopyAction)
       }
     }
@@ -236,6 +271,7 @@ PanelBase {
         readonly property int actionHeight: entry.groups.length > 0 ? entry.groups.length * (entry.chipHeight + entry.chipGap) + Math.round(4 * Theme.scale) : 0
         readonly property bool dropTarget: root.dropActive && root.droppable(entry.modelData)
         readonly property bool dropHover: root.dropKey === entry.modelData
+        readonly property var dropZones: root.linkTargets(entry.modelData)
 
         Component.onCompleted: if (root.open && entry.driver && entry.device) {
           entry.driver.refresh(entry.device)
@@ -456,6 +492,55 @@ PanelBase {
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+
+        Row {
+          anchors.fill: parent
+          anchors.margins: entry.border.width
+          visible: entry.dropTarget && entry.dropZones.length > 0
+
+          Repeater {
+            model: entry.dropZones
+
+            delegate: Rectangle {
+              id: zone
+
+              required property var modelData
+              required property int index
+              readonly property real outerRadius: Math.max(0, Theme.rowRadius - entry.border.width)
+              readonly property bool first: zone.index === 0
+              readonly property bool last: zone.index === entry.dropZones.length - 1
+
+              width: parent.width / entry.dropZones.length
+              height: parent.height
+              topLeftRadius: zone.first ? zone.outerRadius : 0
+              bottomLeftRadius: zone.first ? zone.outerRadius : 0
+              topRightRadius: zone.last ? zone.outerRadius : 0
+              bottomRightRadius: zone.last ? zone.outerRadius : 0
+              color: entry.dropHover && root.dropZone === zone.modelData.key ? Qt.tint(Theme.surface, Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.22)) : Theme.surface
+
+              Row {
+                anchors.centerIn: parent
+                spacing: Math.round(6 * Theme.scale)
+
+                Icon {
+                  anchors.verticalCenter: parent.verticalCenter
+                  name: zone.modelData.glyph
+                  color: Theme.primary
+                  font.pixelSize: Theme.iconSizeLarge
+                }
+
+                Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: zone.modelData.label
+                  color: Theme.text
+                  font.family: Theme.fontFamily
+                  font.pixelSize: Theme.fontSize
+                  font.bold: true
                 }
               }
             }

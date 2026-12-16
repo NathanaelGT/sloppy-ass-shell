@@ -140,6 +140,7 @@ Singleton {
       "gauge": "\ueab1",
       "brand-vscode": "\uf3a0",
       "external-link": "\uea99",
+      "brand-whatsapp": "\uec74",
       "copy": "\uea7a",
       "pencil": "\ueb04"
     })

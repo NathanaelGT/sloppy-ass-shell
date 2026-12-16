@@ -16,6 +16,18 @@ Singleton {
     })
   readonly property bool busy: ringProc.running
   readonly property string stash: Quickshell.env("XDG_RUNTIME_DIR") + "/quickshell-phone-send"
+  readonly property var linkTargets: [
+    {
+      key: "open",
+      label: "Open",
+      glyph: "external-link"
+    },
+    {
+      key: "whatsapp",
+      label: "WhatsApp",
+      glyph: "brand-whatsapp"
+    }
+  ]
 
   function matches(device) {
     return !!device.phoneId
@@ -73,7 +85,7 @@ Singleton {
     return root.drop(device, [path], "")
   }
 
-  function drop(device, urls, imageName, imageData) {
+  function drop(device, urls, imageName, imageData, linkTarget) {
     if (!device.reachable || shareProc.running || urls.length === 0) {
       return false
     }
@@ -86,7 +98,8 @@ Singleton {
       imageFile.path = root.stash + "/drop-" + Date.now() + ".png"
       imageFile.setData(imageData)
     }
-    shareProc.command = [Quickshell.shellDir + "/services/phone-send.sh", device.phoneId, imageName].concat(imageData ? [imageFile.path] : urls)
+    const sent = imageData ? [imageFile.path] : linkTarget === "whatsapp" ? ["whatsapp://send?text=" + encodeURIComponent(urls.join("\n"))] : urls
+    shareProc.command = [Quickshell.shellDir + "/services/phone-send.sh", device.phoneId, imageName].concat(sent)
     shareProc.running = true
     return true
   }

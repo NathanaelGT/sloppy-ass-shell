@@ -1855,7 +1855,7 @@ ShellRoot {
       return panel.editAction(key, action, value)
     }
 
-    function devicesDrop(key: string, url: string, imageName: string): bool {
+    function devicesDrop(key: string, url: string, imageName: string, linkTarget: string): bool {
       if (!TestDriver.active) {
         return false
       }
@@ -1863,7 +1863,7 @@ ShellRoot {
       if (!panel || !panel.open) {
         return false
       }
-      return panel.dropOn(key, [url], imageName)
+      return panel.dropOn(key, [url], imageName, null, linkTarget)
     }
 
     function devicesRefresh(): bool {

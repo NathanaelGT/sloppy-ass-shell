@@ -50,7 +50,8 @@ card reports "Camera unavailable" after ~4 s, without Bun "Decoder missing".
 
 `test devicesState` dumps every row (key, name, type, battery, driver actions
 with active/busy, status, detail) plus `lowBattery`, `editing`, and
-`dropActive`/`dropKey` (drag highlight and the card under the drag);
+`dropActive`/`dropKey`/`dropZone` (drag highlight, the card under the drag,
+and the link-target half under it);
 `test devicesRefresh` re-runs every Driver's status read, as hovering the bar
 Devices button and opening the panel do; the REDMI read is skipped while the
 last known mode is under 5 s old (wait it out to force one).
@@ -70,8 +71,12 @@ shareReceived s "file://<percent-encoded path>"`, then `test bannerInvoke
 action1` for Show in Explorer (`action0` Open launches the default app).
 Drag and drop: a drag carrying URLs over the bar Devices button opens the
 panel and outlines every card whose Driver has `drop` (phones); the card
-under the drag is tinted; a drop there sends. `test devicesDrop <key> <url>
-<imageName>` runs the drop without a drag (REAL send): a `file://` URL or path
+under the drag is tinted; a drop there sends. A drag of only http(s) links
+splits every phone card into the Driver's `linkTargets` halves (Open |
+WhatsApp), and the half under the drop picks the target.
+`test devicesDrop <key> <url> <imageName> <linkTarget>` runs the drop
+without a drag (REAL send; `linkTarget` `whatsapp` opens WhatsApp's chat
+picker on the phone with the link typed in, empty or `open` keeps the default): a `file://` URL or path
 is sent as a file, an `http(s)` URL with a non-empty `imageName` is
 downloaded to `$XDG_RUNTIME_DIR/quickshell-phone-send/` (copies older than an
 hour are pruned on the next image) and the file sent, any other URL is

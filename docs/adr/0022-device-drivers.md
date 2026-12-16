@@ -95,7 +95,8 @@ node from `HID_PHYS` and only moves bytes.
   (a `dbus-monitor` on `shareReceived`, one detached `notify-send -A`
   script per file), so the shell also depends on `dbus-monitor`, `stdbuf`,
   `jq` and `tailscale`.
-- A Driver may supply `drop(device, urls, imageName)` to accept a drag from
+- A Driver may supply `drop(device, urls, imageName, imageData, linkTarget)`
+  to accept a drag from
   another app (prototype: `.scratch/devices/issues/01-external-drop-prototype.md`).
   The bar Devices button opens the panel when such a drag enters it
   (`Panels.deviceDrag` carries the outline across), and one `DropArea` over
@@ -111,6 +112,12 @@ node from `HID_PHYS` and only moves bytes.
   sending, so the image is kept only on the phone. All sends, the Explorer's
   included, go through `services/phone-send.sh`. An auto-hidden bar
   (HDMI-A-1) reveals while any drag is over its top strip, since its hover
-  reveal gets no pointer events during a drag.
+  reveal gets no pointer events during a drag. A Driver may also list
+  `linkTargets` ({key, label, glyph}); a link-only drag splits its card into
+  one drop zone per target. The phone offers Open (the phone's browser) and
+  WhatsApp, which shares `whatsapp://send?text=<links>`: KDE Connect Android
+  opens any shared URL with `ACTION_VIEW`, so WhatsApp's chat picker opens
+  with the link typed in and the phone builds the preview WhatsApp Web often
+  fails to load.
 - A persistent link was not adopted; revisit if the headphones turn out to
   push mode changes made with their own button.
