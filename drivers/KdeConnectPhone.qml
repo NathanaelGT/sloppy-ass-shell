@@ -12,6 +12,7 @@ Singleton {
   property string sharing: ""
   property string opening: ""
   property var mountQueue: []
+  property var mountFailed: ({})
   property var failure: ({
       phoneId: "",
       text: ""
@@ -182,11 +183,15 @@ Singleton {
     target: ConnectedDevices
 
     function onPhonesChanged() {
+      const failed = Object.assign({}, root.mountFailed)
       for (const phone of ConnectedDevices.phones) {
-        if (phone.reachable) {
+        if (!phone.reachable) {
+          delete failed[phone.phoneId]
+        } else if (!failed[phone.phoneId]) {
           root.mount(phone)
         }
       }
+      root.mountFailed = failed
     }
   }
 
@@ -197,6 +202,13 @@ Singleton {
     property string dir: ""
 
     onExited: code => {
+      const failed = Object.assign({}, root.mountFailed)
+      if (code === 0) {
+        delete failed[mountProc.phoneId]
+      } else {
+        failed[mountProc.phoneId] = true
+      }
+      root.mountFailed = failed
       if (root.opening === mountProc.phoneId) {
         root.opening = ""
         if (code === 0) {

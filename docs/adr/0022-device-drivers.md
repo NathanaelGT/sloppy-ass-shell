@@ -126,7 +126,9 @@ node from `HID_PHYS` and only moves bytes.
   endpoint is not connected" mount first) and keeps `~/Phones/<name>/Internal`
   plus one link per other storage (its KDE Connect label) pointing into the
   mount, so the Explorer, Strata and terminals share one stable path. Links
-  of an unreachable phone stay and dangle until it returns. The card's Files
+  of an unreachable phone stay and dangle until it returns. A phone whose
+  mount failed is not retried until it reconnects, since KDE Connect posts a
+  "Failed to mount" notification per attempt. The card's Files
   chip mounts immediately and reveals `Internal` in the Explorer. Staying
   mounted keeps the phone's SFTP server running, a small battery cost
   accepted for zero-step browsing.
