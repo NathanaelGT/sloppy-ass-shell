@@ -11,6 +11,8 @@ Singleton {
   property bool sessionLocked: false
   property bool secure: false
   property bool blackout: false
+  property bool screenOff: false
+  property bool suspending: false
   property bool stayDark: false
   property bool darkLocks: true
   property bool authenticating: false
@@ -40,10 +42,12 @@ Singleton {
   }
 
   function dpmsOff() {
+    root.screenOff = true
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"off\" })"])
   }
 
   function dpmsOn() {
+    root.screenOff = false
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"on\" })"])
   }
 
@@ -129,6 +133,7 @@ Singleton {
     root.closePreview()
     Panels.close()
     root.readCaps()
+    root.suspending = true
     root.blackout = true
     blackoutTimer.restart()
   }
@@ -422,6 +427,7 @@ Singleton {
 
     onExited: exitCode => {
       if (exitCode !== 0) {
+        root.suspending = false
         root.blackout = false
         Quickshell.execDetached(["notify-send", "-a", "opencode", "-u", "critical", "opencode", "Suspend refused or failed"])
       }
@@ -437,6 +443,7 @@ Singleton {
     stdout: SplitParser {
       onRead: line => {
         if (line.trim() === "boolean false") {
+          root.suspending = false
           if (root.stayDark) {
             root.ensureDark()
           } else {

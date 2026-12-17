@@ -11,6 +11,7 @@ import "bar"
 import "panels"
 import "osd"
 import "lock"
+import "drivers"
 
 ShellRoot {
   id: root
@@ -24,6 +25,7 @@ ShellRoot {
     property bool engineKeepalive: IdleEngine.running
     property bool phoneSharesKeepalive: PhoneShares.listening
     property bool transfersKeepalive: Transfers.listening
+    property string headphoneParkKeepalive: HeadphonePark.trigger
   }
 
   function workToast(urgency, title, body) {
@@ -1876,6 +1878,37 @@ ShellRoot {
         return false
       }
       Drivers.refreshAll(ConnectedDevices.devices)
+      return true
+    }
+
+    function headphoneParkState(): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      return JSON.stringify({
+        enabled: true,
+        trigger: HeadphonePark.trigger,
+        connected: HeadphonePark.headphonesConnected,
+        parkedMode: RedmiHeadphones.parkedMode,
+        parkStep: RedmiHeadphones.parkStep,
+        mode: RedmiHeadphones.mode,
+        error: RedmiHeadphones.error
+      })
+    }
+
+    function headphonePark(trigger: string): bool {
+      if (!TestDriver.active || (trigger !== "lock" && trigger !== "screen")) {
+        return false
+      }
+      HeadphonePark.park(trigger)
+      return true
+    }
+
+    function headphoneRestore(trigger: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      HeadphonePark.restore(trigger)
       return true
     }
 

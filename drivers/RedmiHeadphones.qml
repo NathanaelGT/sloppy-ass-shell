@@ -30,6 +30,8 @@ Singleton {
   property string requestOpcode: ""
   property var received: []
   property string error: ""
+  property int parkedMode: -1
+  property string parkStep: ""
   readonly property bool busy: linkProc.running
 
   function matches(device) {
@@ -74,6 +76,53 @@ Singleton {
     }
     root.adopt(device)
     return root.request(device, "08", ["02", "04", root.hex(index)], index)
+  }
+
+  function park(device) {
+    root.adopt(device)
+    root.parkStep = "read"
+    root.parkNext()
+  }
+
+  function unpark(device) {
+    root.adopt(device)
+    root.parkStep = "restore"
+    root.parkNext()
+  }
+
+  function parkNext() {
+    if (root.busy) {
+      return
+    }
+    const device = {
+      address: root.address
+    }
+    if (root.parkStep === "read") {
+      root.request(device, "09", ["ff", "ff", "ff", "ff"], -1)
+    } else if (root.parkStep === "off") {
+      root.request(device, "08", ["02", "04", "00"], 0)
+    } else if (root.parkStep === "restore" && root.parkedMode >= 0) {
+      root.request(device, "08", ["02", "04", root.hex(root.parkedMode)], root.parkedMode)
+    } else {
+      root.parkStep = ""
+      return
+    }
+    linkProc.parkStep = root.parkStep
+  }
+
+  function parkDone(ok) {
+    const step = linkProc.parkStep
+    const parking = step === "read" && ok && root.mode > 0
+    linkProc.parkStep = ""
+    if (parking) {
+      root.parkedMode = root.mode
+    } else if (step === "restore" && ok) {
+      root.parkedMode = -1
+    }
+    if (step !== "" && root.parkStep === step) {
+      root.parkStep = parking ? "off" : ""
+    }
+    Qt.callLater(root.parkNext)
   }
 
   function hex(value) {
@@ -142,6 +191,8 @@ Singleton {
   Process {
     id: linkProc
 
+    property string parkStep: ""
+
     stdout: SplitParser {
       onRead: line => {
         const byte = line.trim()
@@ -157,11 +208,13 @@ Singleton {
     }
 
     onExited: {
+      const ok = root.requestOpcode === "" && root.error === ""
       if (root.requestOpcode !== "") {
         root.requestOpcode = ""
         root.error = "No reply"
       }
       root.pendingMode = -1
+      root.parkDone(ok)
     }
   }
 }

@@ -66,7 +66,11 @@ A phone's `detail` is its route (`LAN`, `Tailscale direct`, `Tailscale
 relay`); its `send` action only opens the Explorer; its `files` action
 mounts the phone (`services/phone-mount.sh`, also run per scan for every
 reachable phone) and reveals `~/Phones/<name>/Internal` in the Explorer, or
-sets the card status to "Mount failed". A received file is
+sets the card status to "Mount failed".
+`test headphonePark lock|screen` / `test headphoneRestore lock|screen` drive
+`services/HeadphonePark.qml` without a real lock or DPMS (audible: announce
+first); `test headphoneParkState` shows `trigger`, `parkedMode`, `parkStep`
+and the driver `mode`. A received file is
 announced by `services/PhoneShares.qml`, which watches KDE Connect's
 `shareReceived` signal; fake one without the phone with `busctl --user emit
 /modules/kdeconnect/devices/<id>/share org.kde.kdeconnect.device.share

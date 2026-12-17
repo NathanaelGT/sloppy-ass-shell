@@ -132,5 +132,15 @@ node from `HID_PHYS` and only moves bytes.
   chip mounts immediately and reveals `Internal` in the Explorer. Staying
   mounted keeps the phone's SFTP server running, a small battery cost
   accepted for zero-step browsing.
+- `services/HeadphonePark.qml` parks the REDMI headphones while the user is
+  away: locking (or a screen-off while unlocked, e.g. no-lock mode) reads
+  the live mode, remembers it unless it is already Off, and sets Off;
+  unlocking (or the screen coming back, when screen-off was the trigger)
+  sets it back. A lock during a screen-off park takes over, so the mode
+  returns only on unlock. Lock & suspend does not park (suspend, reboot and
+  shutdown leave the mode alone); screen state is `LockState.screenOff`,
+  which `dpmsOff`/`dpmsOn` keep. Headphones gone at restore keep the mode
+  until they next connect. The remembered mode lives in memory only, so a
+  reload while parked leaves them Off.
 - A persistent link was not adopted; revisit if the headphones turn out to
   push mode changes made with their own button.
