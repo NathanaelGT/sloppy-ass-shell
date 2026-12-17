@@ -13,10 +13,6 @@ PanelBase {
   property string dropKey: ""
   property string dropZone: ""
   property bool dropLink: false
-  property var seen: ({})
-  property real clock: Date.now()
-  readonly property int seenShowMs: 60000
-  readonly property bool seenCounting: Object.values(root.seen).some(entry => root.clock - entry.at < root.seenShowMs)
   readonly property bool dropActive: Panels.deviceDrag || dropArea.containsDrag
 
   cancelItem: root.activeEditor
@@ -30,25 +26,7 @@ PanelBase {
   }
 
   function markSeen(key, text) {
-    const seen = root.seen[key]
-    if (seen && seen.text === text) {
-      return
-    }
-    const next = Object.assign({}, root.seen)
-    delete next[key]
-    if (text !== "" && root.open) {
-      next[key] = {
-        text: text,
-        at: Date.now()
-      }
-      root.clock = Date.now()
-    }
-    root.seen = next
-  }
-
-  function shownText(key, text) {
-    const seen = root.seen[key]
-    return seen && seen.text === text && root.clock - seen.at >= root.seenShowMs ? "" : text
+    DeviceMessages.mark(key, text, root.open)
   }
 
   function batteryGlyph(battery) {
@@ -205,8 +183,8 @@ PanelBase {
           battery: d.battery,
           actions: driver ? driver.actions(d) : [],
           status: driver ? driver.status(d) : "",
-          shownStatus: root.shownText(d.key, driver ? driver.status(d) : ""),
-          notice: driver && driver.notice ? root.shownText(d.key + "\nnotice", driver.notice(d)) : "",
+          shownStatus: DeviceMessages.shown(d.key, driver ? driver.status(d) : ""),
+          notice: driver && driver.notice ? DeviceMessages.shown(d.key + "\nnotice", driver.notice(d)) : "",
           detail: driver && driver.detail ? driver.detail(d) : "",
           transfer: driver && driver.transfer ? driver.transfer(d) : null
         }
@@ -236,13 +214,6 @@ PanelBase {
     function onDevicesChanged() {
       root.syncRowKeys()
     }
-  }
-
-  Timer {
-    interval: 1000
-    repeat: true
-    running: root.seenCounting
-    onTriggered: root.clock = Date.now()
   }
 
   overlayData: DropArea {
@@ -300,11 +271,11 @@ PanelBase {
         readonly property string status: entry.driver && entry.device ? entry.driver.status(entry.device) : ""
         readonly property string detail: entry.driver && entry.device && entry.driver.detail ? entry.driver.detail(entry.device) : ""
         readonly property var transfer: entry.driver && entry.device && entry.driver.transfer ? entry.driver.transfer(entry.device) : null
-        readonly property string error: root.shownText(entry.modelData, entry.status)
+        readonly property string error: DeviceMessages.shown(entry.modelData, entry.status)
         readonly property bool errorOnScreen: root.open && entry.status !== ""
         readonly property string notice: entry.driver && entry.device && entry.driver.notice ? entry.driver.notice(entry.device) : ""
         readonly property string noticeKey: entry.modelData + "\nnotice"
-        readonly property string shownNotice: entry.transfer === null ? root.shownText(entry.noticeKey, entry.notice) : ""
+        readonly property string shownNotice: entry.transfer === null ? DeviceMessages.shown(entry.noticeKey, entry.notice) : ""
         readonly property bool noticeOnScreen: root.open && entry.notice !== ""
         readonly property var battery: entry.device ? entry.device.battery : null
         readonly property bool low: ConnectedDevices.isLow(entry.battery)
