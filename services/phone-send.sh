@@ -9,6 +9,7 @@ stash=${XDG_RUNTIME_DIR:-/tmp}/quickshell-phone-send
 status=0
 for url in "$@"; do
   if [[ $url == blob:* || $url == data:* ]]; then
+    echo "cannot send browser-only link: ${url:0:80}" >&2
     status=1
     continue
   fi

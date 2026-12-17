@@ -17,6 +17,7 @@ Singleton {
       phoneId: "",
       text: ""
     })
+  property var successes: ({})
   readonly property bool busy: ringProc.running
   readonly property string stash: Quickshell.env("XDG_RUNTIME_DIR") + "/quickshell-phone-send"
   readonly property var linkTargets: [
@@ -66,8 +67,55 @@ Singleton {
     return root.failure.phoneId === device.phoneId ? root.failure.text : ""
   }
 
+  function notice(device) {
+    return root.successes[device.phoneId] || ""
+  }
+
+  function formatDuration(ms) {
+    if (ms < 1000) {
+      return "<1s"
+    }
+    const total = Math.round(ms / 1000)
+    const units = [[Math.floor(total / 3600), "h"], [Math.floor(total % 3600 / 60), "m"], [total % 60, "s"]]
+    const first = units.findIndex(unit => unit[0] > 0)
+    return units.slice(first, first + 2).filter((unit, index) => index === 0 || unit[0] > 0).map(unit => unit[0] + unit[1]).join(" ")
+  }
+
   function detail(device) {
     return shareProc.running && root.sharing === device.phoneId ? "Sending…" : (device.route || "")
+  }
+
+  function transfer(device) {
+    const job = Transfers.jobFor(device.name)
+    if (!job) {
+      return null
+    }
+    const amount = root.formatBytes(job.processedBytes || 0) + "/" + root.formatBytes(job.totalBytes || 0)
+    return {
+      progress: (job.percent || 0) / 100,
+      glyph: String(job.title || "").indexOf("Sending") === 0 ? "upload" : "download",
+      text: amount + (job.speed > 0 ? " • " + root.formatBytes(job.speed) + "/s" : "")
+    }
+  }
+
+  function cancel(device) {
+    const job = Transfers.jobFor(device.name)
+    if (job && !job.cancelling) {
+      Transfers.cancel(job)
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (bytes >= 1073741824) {
+      return (bytes / 1073741824).toFixed(1) + " GB"
+    }
+    if (bytes >= 1048576) {
+      return (bytes / 1048576).toFixed(1) + " MB"
+    }
+    if (bytes >= 1024) {
+      return Math.round(bytes / 1024) + " KB"
+    }
+    return bytes + " B"
   }
 
   function refresh(device) {
@@ -225,11 +273,56 @@ Singleton {
     }
   }
 
+  Connections {
+    target: Transfers
+
+    function onFailed(job) {
+      const phone = ConnectedDevices.phones.find(p => Transfers.matches(job, p.name))
+      if (phone) {
+        root.failure = {
+          phoneId: phone.phoneId,
+          text: "Transfer failed"
+        }
+      }
+    }
+
+    function onSucceeded(job, elapsedMs) {
+      const phone = ConnectedDevices.phones.find(p => Transfers.matches(job, p.name))
+      if (phone) {
+        const verb = String(job.title || "").indexOf("Sending") === 0 ? "Sent" : "Received"
+        root.successes = Object.assign({}, root.successes, {
+          [phone.phoneId]: verb + " in " + root.formatDuration(elapsedMs)
+        })
+      }
+    }
+
+    function onJobsChanged() {
+      const phone = ConnectedDevices.phones.find(p => p.phoneId === root.failure.phoneId)
+      if (phone && Transfers.jobFor(phone.name)) {
+        root.failure = {
+          phoneId: "",
+          text: ""
+        }
+      }
+      const successes = Object.assign({}, root.successes)
+      for (const busy of ConnectedDevices.phones.filter(p => successes[p.phoneId] && Transfers.jobFor(p.name))) {
+        delete successes[busy.phoneId]
+      }
+      if (Object.keys(successes).length !== Object.keys(root.successes).length) {
+        root.successes = successes
+      }
+    }
+  }
+
   Process {
     id: shareProc
 
+    stderr: SplitParser {
+      onRead: line => console.warn("phone-send:", line)
+    }
     onExited: code => {
       if (code !== 0) {
+        console.warn("phone-send exited with code", code, JSON.stringify(shareProc.command))
         root.failure = {
           phoneId: root.sharing,
           text: "Send failed"

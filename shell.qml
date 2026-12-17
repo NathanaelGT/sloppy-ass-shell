@@ -23,6 +23,7 @@ ShellRoot {
   QtObject {
     property bool engineKeepalive: IdleEngine.running
     property bool phoneSharesKeepalive: PhoneShares.listening
+    property bool transfersKeepalive: Transfers.listening
   }
 
   function workToast(urgency, title, body) {

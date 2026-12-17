@@ -13,6 +13,10 @@ PanelBase {
   property string dropKey: ""
   property string dropZone: ""
   property bool dropLink: false
+  property var seen: ({})
+  property real clock: Date.now()
+  readonly property int seenShowMs: 60000
+  readonly property bool seenCounting: Object.values(root.seen).some(entry => root.clock - entry.at < root.seenShowMs)
   readonly property bool dropActive: Panels.deviceDrag || dropArea.containsDrag
 
   cancelItem: root.activeEditor
@@ -23,6 +27,28 @@ PanelBase {
     if (keys.join("\n") !== root.rowKeys.join("\n")) {
       root.rowKeys = keys
     }
+  }
+
+  function markSeen(key, text) {
+    const seen = root.seen[key]
+    if (seen && seen.text === text) {
+      return
+    }
+    const next = Object.assign({}, root.seen)
+    delete next[key]
+    if (text !== "" && root.open) {
+      next[key] = {
+        text: text,
+        at: Date.now()
+      }
+      root.clock = Date.now()
+    }
+    root.seen = next
+  }
+
+  function shownText(key, text) {
+    const seen = root.seen[key]
+    return seen && seen.text === text && root.clock - seen.at >= root.seenShowMs ? "" : text
   }
 
   function batteryGlyph(battery) {
@@ -179,7 +205,10 @@ PanelBase {
           battery: d.battery,
           actions: driver ? driver.actions(d) : [],
           status: driver ? driver.status(d) : "",
-          detail: driver && driver.detail ? driver.detail(d) : ""
+          shownStatus: root.shownText(d.key, driver ? driver.status(d) : ""),
+          notice: driver && driver.notice ? root.shownText(d.key + "\nnotice", driver.notice(d)) : "",
+          detail: driver && driver.detail ? driver.detail(d) : "",
+          transfer: driver && driver.transfer ? driver.transfer(d) : null
         }
       }),
       lowBattery: ConnectedDevices.lowBattery,
@@ -207,6 +236,13 @@ PanelBase {
     function onDevicesChanged() {
       root.syncRowKeys()
     }
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.seenCounting
+    onTriggered: root.clock = Date.now()
   }
 
   overlayData: DropArea {
@@ -263,6 +299,13 @@ PanelBase {
         readonly property var groups: root.actionGroups(entry.actions)
         readonly property string status: entry.driver && entry.device ? entry.driver.status(entry.device) : ""
         readonly property string detail: entry.driver && entry.device && entry.driver.detail ? entry.driver.detail(entry.device) : ""
+        readonly property var transfer: entry.driver && entry.device && entry.driver.transfer ? entry.driver.transfer(entry.device) : null
+        readonly property string error: root.shownText(entry.modelData, entry.status)
+        readonly property bool errorOnScreen: root.open && entry.status !== ""
+        readonly property string notice: entry.driver && entry.device && entry.driver.notice ? entry.driver.notice(entry.device) : ""
+        readonly property string noticeKey: entry.modelData + "\nnotice"
+        readonly property string shownNotice: entry.transfer === null ? root.shownText(entry.noticeKey, entry.notice) : ""
+        readonly property bool noticeOnScreen: root.open && entry.notice !== ""
         readonly property var battery: entry.device ? entry.device.battery : null
         readonly property bool low: ConnectedDevices.isLow(entry.battery)
         readonly property int headerHeight: Math.round(50 * Theme.scale)
@@ -273,8 +316,20 @@ PanelBase {
         readonly property bool dropHover: root.dropKey === entry.modelData
         readonly property var dropZones: root.linkTargets(entry.modelData)
 
-        Component.onCompleted: if (root.open && entry.driver && entry.device) {
-          entry.driver.refresh(entry.device)
+        Component.onCompleted: {
+          if (root.open && entry.driver && entry.device) {
+            entry.driver.refresh(entry.device)
+          }
+          root.markSeen(entry.modelData, entry.status)
+          root.markSeen(entry.noticeKey, entry.notice)
+        }
+        onStatusChanged: root.markSeen(entry.modelData, entry.status)
+        onErrorOnScreenChanged: if (entry.errorOnScreen) {
+          root.markSeen(entry.modelData, entry.status)
+        }
+        onNoticeChanged: root.markSeen(entry.noticeKey, entry.notice)
+        onNoticeOnScreenChanged: if (entry.noticeOnScreen) {
+          root.markSeen(entry.noticeKey, entry.notice)
         }
 
         width: parent.width
@@ -297,6 +352,8 @@ PanelBase {
         }
 
         Column {
+          id: headerText
+
           anchors.left: typeIcon.right
           anchors.leftMargin: Math.round(12 * Theme.scale)
           anchors.right: batteryRow.left
@@ -322,14 +379,78 @@ PanelBase {
             }
           }
 
-          Text {
+          Item {
             width: parent.width
-            visible: text !== ""
-            text: entry.status !== "" ? entry.status : entry.detail
-            color: entry.status !== "" ? Theme.red : Theme.subtext
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSizeSmall
-            elide: Text.ElideRight
+            height: detailText.implicitHeight
+            visible: entry.error !== "" || entry.detail !== "" || entry.transfer !== null || entry.shownNotice !== ""
+
+            Text {
+              id: detailText
+
+              width: entry.transfer || entry.shownNotice !== "" ? Math.min(implicitWidth, parent.width) : parent.width
+              text: entry.error !== "" ? entry.error : entry.detail
+              color: entry.error !== "" ? Theme.red : Theme.subtext
+              font.family: Theme.fontFamily
+              font.pixelSize: Theme.fontSizeSmall
+              elide: Text.ElideRight
+            }
+
+            Icon {
+              id: transferIcon
+
+              anchors.left: detailText.right
+              anchors.leftMargin: Math.round(8 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              visible: entry.transfer !== null || entry.shownNotice !== ""
+              name: entry.transfer ? entry.transfer.glyph : "check"
+              color: entry.transfer ? Theme.subtext : Theme.green
+              font.pixelSize: Math.round(10 * Theme.scale)
+            }
+
+            Text {
+              anchors.left: transferIcon.right
+              anchors.leftMargin: Math.round(3 * Theme.scale)
+              anchors.right: cancelButton.left
+              anchors.rightMargin: Math.round(4 * Theme.scale)
+              anchors.verticalCenter: parent.verticalCenter
+              visible: entry.transfer !== null || entry.shownNotice !== ""
+              text: entry.transfer ? entry.transfer.text : entry.shownNotice
+              color: entry.transfer ? Theme.subtext : Theme.green
+              font.family: Theme.fontFamily
+              font.pixelSize: Math.round(8 * Theme.scale)
+              elide: Text.ElideRight
+            }
+
+            IconButton {
+              id: cancelButton
+
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: entry.transfer !== null && !!entry.driver.cancel
+              size: parent.height
+              glyphSize: Math.round(10 * Theme.scale)
+              name: "x"
+              onClicked: entry.driver.cancel(entry.device)
+            }
+          }
+        }
+
+        Rectangle {
+          anchors.left: parent.left
+          anchors.leftMargin: Math.round(14 * Theme.scale)
+          anchors.right: parent.right
+          anchors.rightMargin: Math.round(14 * Theme.scale)
+          y: Math.round((headerText.y + headerText.height + entry.headerHeight - height) / 2)
+          height: Math.round(2 * Theme.scale)
+          radius: height / 2
+          visible: entry.transfer !== null
+          color: Theme.surfaceHigher
+
+          Rectangle {
+            width: Math.round(parent.width * Math.min(1, entry.transfer ? entry.transfer.progress : 0))
+            height: parent.height
+            radius: parent.radius
+            color: Theme.primary
           }
         }
 
