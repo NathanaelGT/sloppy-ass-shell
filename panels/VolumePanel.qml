@@ -32,6 +32,7 @@ PanelBase {
   readonly property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
   readonly property var defaultSink: Audio.sink
   readonly property var defaultSource: Audio.source
+  readonly property bool waveLive: root.open || root.morphingOut
 
   function mediaClass(node) {
     if (!node || !node.properties) {
@@ -1348,7 +1349,7 @@ PanelBase {
     kind: "output"
     devices: root.deviceEntries("output")
     showAll: root.outputExpanded
-    waveActive: root.open
+    waveActive: root.waveLive
     flickable: root.scrollerItem
     maxVolume: Audio.maxVolume
     onSetDefault: node => root.setDefault("output", node)
@@ -1378,7 +1379,7 @@ PanelBase {
     kind: "input"
     devices: root.deviceEntries("input")
     showAll: root.inputExpanded
-    waveActive: root.open
+    waveActive: root.waveLive
     flickable: root.scrollerItem
     maxVolume: Audio.maxVolume
     onSetDefault: node => root.setDefault("input", node)
@@ -1474,7 +1475,7 @@ PanelBase {
               expanded: root.effectiveExpanded(group.name)
               appPinned: Pins.isAppPinned(group.name)
               sectionVisible: root.appExpanded
-              waveActive: root.open
+              waveActive: root.waveLive
               animate: !root.measuring
               routeStream: root.routeStream
               targetFor: node => root.targetLabel(node)

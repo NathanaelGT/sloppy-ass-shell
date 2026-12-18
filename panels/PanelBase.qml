@@ -43,6 +43,33 @@ PanelWindow {
   property int contentInset: 0
   property int contentOuterPad: contentPad
   property bool closePending: false
+  property bool morphingOut: false
+  property bool morphingIn: false
+  property bool morphOwning: false
+  property bool morphOutCard: false
+  property var morphFreeze: null
+  property real morphOutFrom: 1
+  property int morphHandoffFrames: 0
+  readonly property int morphDuration: 300
+  readonly property real morphOutEnd: 0.35
+  readonly property real morphInStart: 0.15
+  readonly property bool morphActive: morphingOut || morphOwning
+  readonly property bool surfaceShown: !morphingIn && !morphOwning && !(morphingOut && (morphOutCard || Panels.morphReleased))
+  readonly property var cardRect: ({
+      x: cardX,
+      y: attached ? dockY : restingY,
+      width: cardWidth,
+      height: cardHeight,
+      concave: attached && concave
+    })
+  readonly property var morphFromRect: Panels.morphFrom || cardRect
+  readonly property var morphToRect: Panels.morphTo || morphFromRect
+  readonly property real morphEase: 1 - Math.pow(1 - Panels.morphT, 3)
+  readonly property real morphX: lerp(morphFromRect.x, morphToRect.x, morphEase)
+  readonly property real morphY: lerp(morphFromRect.y, morphToRect.y, morphEase)
+  readonly property real morphW: lerp(morphFromRect.width, morphToRect.width, morphEase)
+  readonly property real morphH: lerp(morphFromRect.height, morphToRect.height, morphEase)
+  readonly property real contentOpacity: morphingIn ? 0 : morphOwning ? clamp01((Panels.morphT - morphInStart) / (1 - morphInStart)) : morphingOut ? morphOutFrom * (1 - clamp01(Panels.morphT / morphOutEnd)) : 1
   property SmoothScroll scrollDriver: scrollerScroll
   readonly property alias scrollerItem: scroller
   default property alias cardData: bodyColumn.data
@@ -62,11 +89,55 @@ PanelWindow {
     }
     root.opened()
   }
+  function lerp(from, to, t) {
+    return from + (to - from) * t
+  }
+  function clamp01(value) {
+    return Math.max(0, Math.min(1, value))
+  }
+  function tryStartMorphIn() {
+    if (!root.morphingIn || !root.geometrySettled || !Panels.morphFrom) {
+      return
+    }
+    Panels.morphTo = root.cardRect
+    Panels.morphT = 0
+    root.morphOwning = true
+    root.morphingIn = false
+    root.morphHandoffFrames = 2
+    morphAnim.restart()
+  }
+  function stopMorph() {
+    morphAnim.stop()
+    root.morphingOut = false
+    root.morphOwning = false
+    root.morphOutCard = false
+  }
+  function beginMorphOut() {
+    root.morphOutCard = root.morphFreeze !== null
+    Panels.morphFrom = root.morphFreeze || root.cardRect
+    root.morphFreeze = null
+    root.morphingOut = true
+    root.openedFired = false
+    open = false
+    root.ownerFocused = false
+    root.closePending = false
+    root.slideUnlocked = true
+    if (root.attached) {
+      Panels.setClosing(root.screenId, true)
+    }
+    stemSlideDelay.stop()
+    if (root.stemEnabled) {
+      stemOutAnim.restart()
+    }
+    Panels.closeCleared(root.panelName, root.screenId)
+  }
   function beginOpen() {
     closeDelay.stop()
+    root.stopMorph()
+    root.morphingIn = root.panelName !== "" && Panels.morphState.to === root.panelName && Panels.morphState.screen === root.screenId
     root.ownerFocused = Hypr.focusedScreenName === root.screenId
     open = true
-    if (Panels.isClosing(root.screenId)) {
+    if (Panels.isClosing(root.screenId) && !root.morphingIn) {
       Panels.setClosing(root.screenId, false)
     }
     stemOutAnim.stop()
@@ -78,9 +149,10 @@ PanelWindow {
     if (root.stemEnabled) {
       stemSlideDelay.restart()
     }
-    if (visible) {
+    if (root.shown) {
       root.maybeOpened()
     }
+    root.tryStartMorphIn()
   }
   function tryUnlockSlide() {
     if (!root.geometrySettled) {
@@ -91,8 +163,11 @@ PanelWindow {
     }
     root.slideUnlocked = true
   }
-  Component.onCompleted: if (requested) {
-    beginOpen()
+  Component.onCompleted: {
+    root.trackedScreenId = root.screenId
+    if (requested) {
+      beginOpen()
+    }
   }
   signal scrolled
   signal keyPressed(var event)
@@ -104,6 +179,21 @@ PanelWindow {
   readonly property string screenId: modelData ? modelData.name : ""
   readonly property int edge: screenId === "eDP-1" ? Theme.cardRadius : Theme.barMargin + (attached ? Theme.menuRightInset : 0)
   readonly property bool requested: panelName === "" ? externalRequested : (Panels.panel === panelName && Panels.screenName === screenId)
+  property string trackedScreenId: ""
+  property bool surfaceUnmapped: true
+
+  onScreenIdChanged: {
+    const previous = root.trackedScreenId
+    root.trackedScreenId = root.screenId
+    root.surfaceUnmapped = true
+    if (root.panelName === "" || previous === "" || previous === root.screenId) {
+      return
+    }
+    Panels.closeCleared(root.panelName, previous)
+    if (root.attached) {
+      Panels.setClosing(previous, false)
+    }
+  }
 
   property bool open: false
   property string windowAtOpen: ""
@@ -118,7 +208,8 @@ PanelWindow {
   readonly property bool keepOpen: exitCloseHold || (root.scrollDriver ? root.scrollDriver.animating : false)
 
   color: "transparent"
-  visible: requested || closeDelay.running
+  readonly property bool shown: requested || closeDelay.running || morphingOut
+  visible: panelName !== "" || shown
 
   anchors {
     top: true
@@ -131,7 +222,11 @@ PanelWindow {
   aboveWindows: true
   focusable: true
 
-  mask: !root.dragActive && (root.popupOpen || root.typingActive) ? fullMask : cardMask
+  mask: !root.shown || root.morphingOut || root.morphingIn || root.morphOwning ? emptyMask : !root.dragActive && (root.popupOpen || root.typingActive) ? fullMask : cardMask
+
+  Region {
+    id: emptyMask
+  }
 
   Region {
     id: cardMask
@@ -154,8 +249,8 @@ PanelWindow {
     height: root.height
   }
 
-  WlrLayershell.layer: exclusiveFocus || topDocked ? WlrLayer.Overlay : WlrLayer.Top
-  WlrLayershell.keyboardFocus: (root.exclusiveFocus || root.exclusiveKeyboard) && (root.ownerFocused || root.forceKeyboard) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+  WlrLayershell.layer: !shown || surfaceUnmapped ? WlrLayer.Top : morphingOut ? WlrLayer.Overlay : (morphingIn || morphOwning) && !topDocked ? WlrLayer.Top : exclusiveFocus || topDocked ? WlrLayer.Overlay : WlrLayer.Top
+  WlrLayershell.keyboardFocus: !root.shown ? WlrKeyboardFocus.None : (root.exclusiveFocus || root.exclusiveKeyboard) && (root.ownerFocused || root.forceKeyboard) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
 
   readonly property int shadowPad: Theme.shadowPad
   readonly property int contentPad: Math.round(14 * Theme.scale)
@@ -292,6 +387,8 @@ PanelWindow {
   onRequestedChanged: {
     if (requested) {
       beginOpen()
+    } else if (root.panelName !== "" && Panels.morphState.from === root.panelName && Panels.morphState.screen === root.screenId) {
+      root.beginMorphOut()
     } else {
       root.openedFired = false
       open = false
@@ -329,6 +426,71 @@ PanelWindow {
       root.exitCloseArmed = false
       root.cardHovered = false
       exitTimer.stop()
+    }
+  }
+
+  Connections {
+    target: Panels
+
+    function onMorphStateChanged() {
+      root.morphHandoffFrames = 0
+      root.morphingIn = false
+      root.morphOutFrom = root.contentOpacity
+      root.morphFreeze = root.morphOwning && Panels.morphState.from === root.panelName ? {
+        x: root.morphX,
+        y: root.morphY,
+        width: root.morphW,
+        height: root.morphH,
+        concave: root.cardRect.concave
+      } : null
+      root.stopMorph()
+    }
+
+    function onMorphTChanged() {
+      if (root.morphingOut && Panels.morphT >= 1) {
+        root.stopMorph()
+      }
+    }
+
+    function onMorphFromChanged() {
+      root.tryStartMorphIn()
+    }
+  }
+
+  Connections {
+    target: keyCatcher.Window.window
+    enabled: root.surfaceUnmapped
+
+    function onFrameSwapped() {
+      root.surfaceUnmapped = false
+    }
+  }
+
+  Connections {
+    target: keyCatcher.Window.window
+    enabled: root.morphHandoffFrames > 0
+
+    function onFrameSwapped() {
+      root.morphHandoffFrames = root.morphHandoffFrames - 1
+      if (root.morphHandoffFrames === 0) {
+        Panels.morphReleased = true
+      }
+    }
+  }
+
+  NumberAnimation {
+    id: morphAnim
+
+    target: Panels
+    property: "morphT"
+    from: 0
+    to: 1
+    duration: root.morphDuration
+    onFinished: {
+      root.morphOwning = false
+      if (root.attached && Panels.isClosing(root.screenId)) {
+        Panels.setClosing(root.screenId, false)
+      }
     }
   }
 
@@ -384,8 +546,8 @@ PanelWindow {
     }
   }
 
-  onVisibleChanged: {
-    if (visible) {
+  onShownChanged: {
+    if (root.shown) {
       root.maybeOpened()
     } else if (root.scrollDriver) {
       root.scrollDriver.snap()
@@ -446,7 +608,14 @@ PanelWindow {
     geometrySettleTimer.restart()
   }
 
-  onGeometrySettledChanged: root.tryUnlockSlide()
+  onCardRectChanged: if (root.morphOwning) {
+    Panels.morphTo = root.cardRect
+  }
+
+  onGeometrySettledChanged: {
+    root.tryUnlockSlide()
+    root.tryStartMorphIn()
+  }
 
   MouseArea {
     id: backdrop
@@ -471,6 +640,7 @@ PanelWindow {
     width: root.width
     height: root.attached ? root.height - root.dockY : root.height
     clip: root.attached
+    visible: root.shown
 
     Item {
       id: concaveLead
@@ -483,7 +653,7 @@ PanelWindow {
       width: root.cardWidth + root.cornerRadius * 2
       height: root.cornerRadius
       clip: true
-      visible: root.attached && root.concave && root.cornerRadius > 0 && reveal > 0
+      visible: root.attached && root.concave && root.cornerRadius > 0 && reveal > 0 && root.surfaceShown
       opacity: reveal
       layer.enabled: true
       layer.samples: 4
@@ -500,10 +670,54 @@ PanelWindow {
     }
 
     Item {
+      id: morphCard
+
+      readonly property var fromRect: root.morphFromRect
+      readonly property var toRect: root.morphingOut ? root.morphToRect : root.cardRect
+      readonly property real boxLeft: Math.min(fromRect.x, toRect.x) - root.shadowPad - root.cornerRadius
+      readonly property real boxTop: Math.min(fromRect.y, toRect.y) - clipFrame.y - root.shadowPad
+      readonly property real boxRight: Math.max(fromRect.x + fromRect.width, toRect.x + toRect.width) + root.shadowPad + root.cornerRadius
+      readonly property real boxBottom: Math.max(fromRect.y + fromRect.height, toRect.y + toRect.height) - clipFrame.y + root.shadowPad
+
+      visible: root.morphOwning || root.morphingIn || (root.morphingOut && root.morphOutCard && !Panels.morphReleased)
+      opacity: root.morphingIn ? 0.001 : 1
+      x: boxLeft
+      y: boxTop
+      width: boxRight - boxLeft
+      height: boxBottom - boxTop
+      layer.enabled: true
+      layer.samples: 4
+
+      Item {
+        id: morphShape
+
+        anchors.fill: parent
+        visible: false
+
+        BarSurface {
+          x: root.morphX - root.cornerRadius - morphCard.x
+          y: root.morphY - clipFrame.y - morphCard.y
+          width: root.morphW + root.cornerRadius * 2
+          height: root.morphH
+          surfaceColor: Theme.base
+          edgeMargin: root.cornerRadius
+          cornerRadius: root.morphToRect.concave ? root.cornerRadius : 0
+          bottomRadius: root.cornerRadius
+          barWidth: root.morphW
+          barHeight: root.morphH
+        }
+      }
+
+      PanelShadow {
+        shadowSource: morphShape
+      }
+    }
+
+    Item {
       id: visual
 
       x: root.cardX - root.shadowPad
-      y: root.open && root.slideUnlocked ? (root.attached ? -root.shadowPad : root.restingY - root.shadowPad) : -height
+      y: root.open && (root.slideUnlocked || root.morphingIn || root.morphOwning) || root.morphingOut ? (root.attached ? -root.shadowPad : root.restingY - root.shadowPad) : -height
       width: root.cardWidth + root.shadowPad * 2
       height: root.cardHeight + root.shadowPad * 2
       layer.enabled: true
@@ -524,7 +738,7 @@ PanelWindow {
       }
 
       Behavior on y {
-        enabled: !root.open || root.slideUnlocked
+        enabled: (!root.open || root.slideUnlocked) && !root.morphingIn && !root.morphingOut && !root.morphOwning
         NumberAnimation {
           duration: 220
           easing.type: Easing.OutCubic
@@ -571,6 +785,7 @@ PanelWindow {
       }
 
       PanelShadow {
+        visible: root.surfaceShown
         shadowSource: root.attached && root.concave ? concaveSurface : roundedSurface
       }
 
@@ -582,213 +797,239 @@ PanelWindow {
       }
 
       Item {
-        id: contentClip
+        id: contentFrame
 
-        x: root.shadowPad
-        y: root.shadowPad
-        width: root.cardWidth
-        height: root.cardHeight
-        clip: true
+        readonly property real visualTop: clipFrame.y + visual.y
+        readonly property real clipLeft: root.morphActive ? Math.max(0, root.morphX - visual.x) : 0
+        readonly property real clipTop: root.morphActive ? Math.max(0, root.morphY - visualTop) : 0
+        readonly property real clipRight: root.morphActive ? Math.min(visual.width, root.morphX + root.morphW - visual.x) : visual.width
+        readonly property real clipBottom: root.morphActive ? Math.min(visual.height, root.morphY + root.morphH - visualTop) : visual.height
 
-        Rectangle {
-          visible: root.contentColor.a > 0
-          x: root.contentOuterPad
-          y: 0
-          width: root.contentWidth
-          height: Math.max(0, root.cardHeight - root.contentOuterPad)
-          radius: Theme.rowRadius
-          topLeftRadius: root.stemRight ? Theme.rowRadius : 0
-          topRightRadius: root.stemRight ? 0 : Theme.rowRadius
-          color: root.contentColor
-          antialiasing: true
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          onWheel: event => {
-            if (root.open && !root.popupOpen && root.scrollDriver) {
-              root.scrollDriver.wheel(event)
-            }
-            event.accepted = true
-          }
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          onPressed: mouse => {
-            root.contentClicked(mapToItem(null, mouse.x, mouse.y))
-            mouse.accepted = false
-          }
-        }
-
-        Flickable {
-          id: scroller
-
-          anchors.left: contentClip.left
-          anchors.right: contentClip.right
-          anchors.bottom: contentClip.bottom
-          anchors.leftMargin: root.contentOuterPad + root.contentInset
-          anchors.rightMargin: root.contentOuterPad + root.contentInset
-          anchors.bottomMargin: root.contentOuterPad + root.contentInset
-          anchors.top: headerArea.visible ? headerArea.bottom : contentClip.top
-          anchors.topMargin: headerArea.visible ? Theme.gap : root.contentPad
-          contentWidth: width
-          contentHeight: bodyColumn.implicitHeight
-          flickableDirection: Flickable.VerticalFlick
-          boundsBehavior: Flickable.StopAtBounds
-          interactive: false
-          clip: true
-          layer.enabled: true
-          layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: scrollerMask
-          }
-          onContentYChanged: root.scrolled()
-
-          Column {
-            id: bodyColumn
-
-            width: scroller.width
-            spacing: Theme.gap
-          }
-        }
-
-        MouseArea {
-          id: topShield
-
-          anchors.left: contentClip.left
-          anchors.right: contentClip.right
-          anchors.top: contentClip.top
-          anchors.bottom: scroller.top
-          visible: !root.popupOpen
-          onPressed: mouse => root.contentClicked(mapToItem(null, mouse.x, mouse.y))
-          onClicked: if (root.dismissOnBackdrop && !root.popupOpen) {
-            Panels.close()
-          }
-          onWheel: event => {
-            if (root.open && !root.popupOpen && root.scrollDriver) {
-              root.scrollDriver.wheel(event)
-            }
-            event.accepted = true
-          }
-        }
-
-        MouseArea {
-          id: bottomShield
-
-          anchors.left: contentClip.left
-          anchors.right: contentClip.right
-          anchors.top: scroller.bottom
-          anchors.bottom: contentClip.bottom
-          visible: !root.popupOpen
-          onPressed: mouse => root.contentClicked(mapToItem(null, mouse.x, mouse.y))
-          onClicked: if (root.dismissOnBackdrop && !root.popupOpen) {
-            Panels.close()
-          }
-          onWheel: event => {
-            if (root.open && !root.popupOpen && root.scrollDriver) {
-              root.scrollDriver.wheel(event)
-            }
-            event.accepted = true
-          }
-        }
+        x: clipLeft
+        y: clipTop
+        width: Math.max(0, clipRight - clipLeft)
+        height: Math.max(0, clipBottom - clipTop)
+        clip: root.morphActive
+        opacity: root.contentOpacity
 
         Item {
-          id: headerArea
+          id: contentSource
 
-          anchors.top: contentClip.top
-          anchors.left: contentClip.left
-          anchors.right: contentClip.right
-          anchors.topMargin: root.contentPad
-          anchors.leftMargin: root.contentOuterPad + root.contentInset
-          anchors.rightMargin: root.contentOuterPad + root.contentInset
-          height: root.headerHeight
-          visible: root.headerHeight > 0
-          clip: true
+          x: -contentFrame.x
+          y: -contentFrame.y
+          width: visual.width
+          height: visual.height
 
-          Column {
-            id: headerColumn
+          Item {
+            id: contentClip
 
-            width: parent.width
-            spacing: Theme.gap
-          }
-        }
+            x: root.shadowPad
+            y: root.shadowPad
+            width: root.cardWidth
+            height: root.cardHeight
+            clip: true
 
-        TopCutCorners {
-          visible: root.contentColor.a > 0 && root.scrollY > 0
-          x: scroller.x
-          y: scroller.y
-          width: scroller.width
-          color: root.contentColor
-          z: 100
-        }
+            Rectangle {
+              visible: root.contentColor.a > 0
+              x: root.contentOuterPad
+              y: 0
+              width: root.contentWidth
+              height: Math.max(0, root.cardHeight - root.contentOuterPad)
+              radius: Theme.rowRadius
+              topLeftRadius: root.stemRight ? Theme.rowRadius : 0
+              topRightRadius: root.stemRight ? 0 : Theme.rowRadius
+              color: root.contentColor
+              antialiasing: true
+            }
 
-        Item {
-          id: scrollerMask
+            MouseArea {
+              anchors.fill: parent
+              onWheel: event => {
+                if (root.open && !root.popupOpen && root.scrollDriver) {
+                  root.scrollDriver.wheel(event)
+                }
+                event.accepted = true
+              }
+            }
 
-          x: scroller.x
-          y: scroller.y
-          width: scroller.width
-          height: scroller.height
-          visible: false
-          layer.enabled: true
+            MouseArea {
+              anchors.fill: parent
+              onPressed: mouse => {
+                root.contentClicked(mapToItem(null, mouse.x, mouse.y))
+                mouse.accepted = false
+              }
+            }
 
-          Rectangle {
-            anchors.fill: parent
-            radius: Theme.rowRadius
-            color: "white"
-            antialiasing: true
-          }
-        }
+            Flickable {
+              id: scroller
 
-        SmoothScroll {
-          id: scrollerScroll
+              anchors.left: contentClip.left
+              anchors.right: contentClip.right
+              anchors.bottom: contentClip.bottom
+              anchors.leftMargin: root.contentOuterPad + root.contentInset
+              anchors.rightMargin: root.contentOuterPad + root.contentInset
+              anchors.bottomMargin: root.contentOuterPad + root.contentInset
+              anchors.top: headerArea.visible ? headerArea.bottom : contentClip.top
+              anchors.topMargin: headerArea.visible ? Theme.gap : root.contentPad
+              contentWidth: width
+              contentHeight: bodyColumn.implicitHeight
+              flickableDirection: Flickable.VerticalFlick
+              boundsBehavior: Flickable.StopAtBounds
+              interactive: false
+              clip: true
+              layer.enabled: true
+              layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: scrollerMask
+              }
+              onContentYChanged: root.scrolled()
 
-          target: scroller
-          anchors.fill: scroller
-        }
+              Column {
+                id: bodyColumn
 
-        Item {
-          id: overlayArea
+                width: scroller.width
+                spacing: Theme.gap
+              }
+            }
 
-          anchors.fill: parent
-          z: 10
-        }
+            MouseArea {
+              id: topShield
 
-        MouseArea {
-          anchors.fill: parent
-          visible: root.cancelItem !== null && root.cancelItem !== undefined
-          hoverEnabled: true
-          propagateComposedEvents: true
-          cursorShape: containsMouse && root.hitCancelTarget(mouseX, mouseY) ? Qt.IBeamCursor : Qt.ArrowCursor
-          onPressed: mouse => {
-            if (root.hitCancelTarget(mouse.x, mouse.y)) {
-              mouse.accepted = false
+              anchors.left: contentClip.left
+              anchors.right: contentClip.right
+              anchors.top: contentClip.top
+              anchors.bottom: scroller.top
+              visible: !root.popupOpen
+              onPressed: mouse => root.contentClicked(mapToItem(null, mouse.x, mouse.y))
+              onClicked: if (root.dismissOnBackdrop && !root.popupOpen) {
+                Panels.close()
+              }
+              onWheel: event => {
+                if (root.open && !root.popupOpen && root.scrollDriver) {
+                  root.scrollDriver.wheel(event)
+                }
+                event.accepted = true
+              }
+            }
+
+            MouseArea {
+              id: bottomShield
+
+              anchors.left: contentClip.left
+              anchors.right: contentClip.right
+              anchors.top: scroller.bottom
+              anchors.bottom: contentClip.bottom
+              visible: !root.popupOpen
+              onPressed: mouse => root.contentClicked(mapToItem(null, mouse.x, mouse.y))
+              onClicked: if (root.dismissOnBackdrop && !root.popupOpen) {
+                Panels.close()
+              }
+              onWheel: event => {
+                if (root.open && !root.popupOpen && root.scrollDriver) {
+                  root.scrollDriver.wheel(event)
+                }
+                event.accepted = true
+              }
+            }
+
+            Item {
+              id: headerArea
+
+              anchors.top: contentClip.top
+              anchors.left: contentClip.left
+              anchors.right: contentClip.right
+              anchors.topMargin: root.contentPad
+              anchors.leftMargin: root.contentOuterPad + root.contentInset
+              anchors.rightMargin: root.contentOuterPad + root.contentInset
+              height: root.headerHeight
+              visible: root.headerHeight > 0
+              clip: true
+
+              Column {
+                id: headerColumn
+
+                width: parent.width
+                spacing: Theme.gap
+              }
+            }
+
+            TopCutCorners {
+              visible: root.contentColor.a > 0 && root.scrollY > 0
+              x: scroller.x
+              y: scroller.y
+              width: scroller.width
+              color: root.contentColor
+              z: 100
+            }
+
+            Item {
+              id: scrollerMask
+
+              x: scroller.x
+              y: scroller.y
+              width: scroller.width
+              height: scroller.height
+              visible: false
+              layer.enabled: true
+
+              Rectangle {
+                anchors.fill: parent
+                radius: Theme.rowRadius
+                color: "white"
+                antialiasing: true
+              }
+            }
+
+            SmoothScroll {
+              id: scrollerScroll
+
+              target: scroller
+              anchors.fill: scroller
+            }
+
+            Item {
+              id: overlayArea
+
+              anchors.fill: parent
+              z: 10
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              visible: root.cancelItem !== null && root.cancelItem !== undefined
+              hoverEnabled: true
+              propagateComposedEvents: true
+              cursorShape: containsMouse && root.hitCancelTarget(mouseX, mouseY) ? Qt.IBeamCursor : Qt.ArrowCursor
+              onPressed: mouse => {
+                if (root.hitCancelTarget(mouse.x, mouse.y)) {
+                  mouse.accepted = false
+                }
+              }
+              onClicked: mouse => {
+                if (root.hitCancelTarget(mouse.x, mouse.y)) {
+                  mouse.accepted = false
+                  return
+                }
+                root.cancelRequested()
+              }
             }
           }
-          onClicked: mouse => {
-            if (root.hitCancelTarget(mouse.x, mouse.y)) {
-              mouse.accepted = false
-              return
+
+          Item {
+            id: gutterStrip
+
+            x: root.shadowPad + root.cardWidth - Math.max(Theme.scrollThumbStrip, root.contentOuterPad + root.contentInset)
+            y: root.shadowPad
+            width: Theme.scrollThumbStrip
+            height: root.cardHeight
+
+            ScrollGutter {
+              track: scrollerScroll
+
+              y: scroller.y
+              height: scroller.height
             }
-            root.cancelRequested()
           }
-        }
-      }
-
-      Item {
-        id: gutterStrip
-
-        x: root.shadowPad + root.cardWidth - Math.max(Theme.scrollThumbStrip, root.contentOuterPad + root.contentInset)
-        y: root.shadowPad
-        width: Theme.scrollThumbStrip
-        height: root.cardHeight
-
-        ScrollGutter {
-          track: scrollerScroll
-
-          y: scroller.y
-          height: scroller.height
         }
       }
     }

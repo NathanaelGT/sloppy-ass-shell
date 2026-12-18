@@ -216,8 +216,8 @@ PanelBase {
       }
     }
 
-    function onVisibleChanged() {
-      if (!root.visible) {
+    function onShownChanged() {
+      if (!root.shown) {
         opener.menu = null
         root.resetMenu()
       }

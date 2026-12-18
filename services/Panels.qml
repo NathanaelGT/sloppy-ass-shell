@@ -27,6 +27,16 @@ Singleton {
   property var trayItem: null
   property int trayAnchorX: -1
   property int cycleCount: 0
+  property var morphState: ({
+      from: "",
+      to: "",
+      screen: ""
+    })
+  property var morphFrom: null
+  property var morphTo: null
+  property real morphT: 0
+  property bool morphReleased: false
+  readonly property var morphExcluded: ["tray", "window-switcher"]
 
   function isClosing(screen) {
     return closingScreens[screen] === true
@@ -104,12 +114,28 @@ Singleton {
     }
   }
 
+  function setMorph(from, to, screen) {
+    morphState = {
+      from: from,
+      to: to,
+      screen: screen
+    }
+    morphFrom = null
+    morphTo = null
+    morphT = 0
+    morphReleased = false
+  }
+
   function open(name, screen) {
     if (LockState.sessionLocked) {
       return
     }
     if (screen && screen.length > 0) {
       lastPanelScreen = screen
+    }
+    if (!openOn(name, screen)) {
+      const switching = panel !== "" && screenName === screen && !morphExcluded.includes(panel) && !morphExcluded.includes(name)
+      setMorph(switching ? panel : "", switching ? name : "", switching ? screen : "")
     }
     openState = {
       name: name,
@@ -153,6 +179,7 @@ Singleton {
   }
 
   function close() {
+    setMorph("", "", "")
     openState = {
       name: "",
       screen: ""
