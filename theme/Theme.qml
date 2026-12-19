@@ -86,6 +86,10 @@ Singleton {
   readonly property color capsuleFill: surface
   readonly property color capsuleHover: surfaceHigh
   readonly property color capsuleBorder: surfaceHigher
+  readonly property color panelWell: mantle
+  readonly property color panelWellBorder: surfaceHigher
+  readonly property real panelWellBorderWidth: 1.5
+  readonly property real panelDrainFeather: 0.5
   readonly property color dropdownValueFill: "#4b4d61"
   readonly property color shadowColor: "#000000"
   readonly property color trackFill: surfaceHigh

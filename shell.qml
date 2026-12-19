@@ -107,6 +107,11 @@ ShellRoot {
       LockState.wakeScreen()
     }
 
+    function toggleSlowPanels(): real {
+      Panels.animSlowdown = Panels.animSlowdown === 1 ? 5 : 1
+      return Panels.animSlowdown
+    }
+
     function launcher(): void {
       Panels.toggle("launcher", Hypr.focusedScreenName)
     }

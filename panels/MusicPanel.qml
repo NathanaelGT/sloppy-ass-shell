@@ -17,10 +17,11 @@ PanelBase {
   horizontalOffset: Panels.clusterRight(root.screenId) - Math.round((root.width - root.cardWidth) / 2) - root.cardWidth + root.contentOuterPad
   contentOuterPad: 8
   contentInset: 18
-  contentColor: Theme.capsuleHover
+  contentColor: Theme.panelWell
+  contentBorderColor: Theme.panelWellBorder
   stemEnabled: true
   stemRight: true
-  stemX: Panels.clusterRight(root.screenId) - Theme.capsuleThickness
+  stemPill: Panels.pillRect(root.screenId, "music")
   popupOpen: routePopup.opened
   cancelItem: root.activeEditor
   onCancelRequested: {
@@ -1237,7 +1238,7 @@ PanelBase {
       width: s(92)
       height: width
       radius: s(10)
-      color: Theme.base
+      color: Theme.surface
       antialiasing: true
       border.width: hairline()
       border.color: Theme.surfaceHigher
@@ -1437,7 +1438,7 @@ PanelBase {
         height: s(26)
         radius: s(13)
         anchors.left: parent.left
-        color: favHover.containsMouse ? Theme.surfaceHigher : Theme.base
+        color: favHover.containsMouse ? Theme.surfaceHigher : Theme.surface
 
         Text {
           anchors.centerIn: parent
@@ -1469,7 +1470,7 @@ PanelBase {
         height: s(26)
         radius: s(13)
         anchors.right: parent.right
-        color: pinHover.containsMouse ? Theme.surfaceHigher : Theme.base
+        color: pinHover.containsMouse ? Theme.surfaceHigher : Theme.surface
 
         Text {
           anchors.centerIn: parent
@@ -1544,7 +1545,7 @@ PanelBase {
       anchors.topMargin: s(10)
       height: s(5)
       radius: height / 2
-      color: Theme.base
+      color: Theme.surface
 
       Rectangle {
         width: Math.round((seekTrack.width - seekKnob.width) * (root.seeking ? root.seekPreview : root.seekFraction) + seekKnob.width / 2)
@@ -1636,7 +1637,7 @@ PanelBase {
       radius: s(17.5)
       x: parent.width * 3 / 10 - width / 2
       anchors.verticalCenter: parent.verticalCenter
-      color: prevHover.containsMouse ? Theme.surfaceHigher : Theme.base
+      color: prevHover.containsMouse ? Theme.surfaceHigher : Theme.surface
 
       Text {
         anchors.centerIn: parent
@@ -1688,7 +1689,7 @@ PanelBase {
       radius: s(17.5)
       x: parent.width * 7 / 10 - width / 2
       anchors.verticalCenter: parent.verticalCenter
-      color: nextHover.containsMouse ? Theme.surfaceHigher : Theme.base
+      color: nextHover.containsMouse ? Theme.surfaceHigher : Theme.surface
 
       Text {
         anchors.centerIn: parent
@@ -1805,7 +1806,7 @@ PanelBase {
           node: Mpd.streamNode
           value: Mpd.displayVolume / 100
           fillColor: Theme.mauve
-          trackColor: Theme.base
+          trackColor: Theme.surface
           onMoved: v => Mpd.setVolume(v * 100)
           onWheeled: delta => root.wheelVolume(delta)
         }
@@ -1911,7 +1912,7 @@ PanelBase {
       height: s(30)
       implicitHeight: height
       radius: s(8)
-      color: Theme.base
+      color: Theme.surface
       clip: true
 
       Rectangle {
@@ -1922,7 +1923,7 @@ PanelBase {
         width: tabBar.tabWidth
         height: parent.height - s(4)
         radius: s(6)
-        color: Theme.surface
+        color: Theme.surfaceHigh
 
         Behavior on x {
           NumberAnimation {
@@ -1944,7 +1945,7 @@ PanelBase {
             width: (parent.width - s(4)) / 2
             height: parent.height
             radius: s(6)
-            color: tabHover.containsMouse && root.currentTab !== index ? Theme.surface : "transparent"
+            color: tabHover.containsMouse && root.currentTab !== index ? Theme.surfaceHigh : "transparent"
 
             Text {
               anchors.centerIn: parent
@@ -1974,7 +1975,7 @@ PanelBase {
       width: parent.width - tabBar.width - s(8)
       height: s(30)
       radius: s(8)
-      color: Theme.base
+      color: Theme.surface
       border.width: searchInput.activeFocus ? 1 : 0
       border.color: Theme.primary
 
@@ -2207,7 +2208,7 @@ PanelBase {
               width: foldersList.width
               height: s(44)
               radius: s(8)
-              color: trackRow.isCurrent || trackRow.rowHovered ? Theme.surface : Theme.base
+              color: trackRow.isCurrent || trackRow.rowHovered ? Theme.surfaceHigh : Theme.surface
 
               MouseArea {
                 id: trackHover
@@ -2648,7 +2649,7 @@ PanelBase {
             width: parent.width
             height: s(44)
             radius: s(8)
-            color: (Mpd.song && Mpd.song.id === qid) || rowHover ? Theme.surface : Theme.base
+            color: (Mpd.song && Mpd.song.id === qid) || rowHover ? Theme.surfaceHigh : Theme.surface
             opacity: queueRow.dragging || queueRow.settling ? 0.5 : 1
             layer.enabled: queueRow.dragging || queueRow.settling
             antialiasing: true

@@ -42,6 +42,22 @@ PanelWindow {
       bellWidth: notifWidget.width,
       hovered: clockWidget.hovered || notifWidget.hovered
     })
+  readonly property var pillRects: ({
+      music: {
+        x: musicRestX,
+        y: musicWidget.y,
+        width: musicWidget.iconOnlyWidth,
+        height: musicWidget.height,
+        color: musicWidget.restColor
+      },
+      notifications: {
+        x: bellRestX,
+        y: notifWidget.y,
+        width: notifWidget.width,
+        height: notifWidget.height,
+        color: notifWidget.restColor
+      }
+    })
   readonly property var bellDefaults: ({
       hovered: false,
       separation: 1,
@@ -53,6 +69,7 @@ PanelWindow {
   onClusterWidthChanged: Panels.setClusterWidth(screen.name, clusterWidth)
   onClusterRightChanged: Panels.setClusterRight(screen.name, clusterRight)
   onBannerMetricsChanged: Panels.setBannerMetrics(screen.name, bannerMetrics)
+  onPillRectsChanged: Panels.setPillRects(screen.name, pillRects)
   onExplorerHereChanged: {
     if (root.explorerHere) {
       bottomRoundAnim.stop()
@@ -70,6 +87,7 @@ PanelWindow {
     Panels.setClusterWidth(screen.name, clusterWidth)
     Panels.setClusterRight(screen.name, clusterRight)
     Panels.setBannerMetrics(screen.name, bannerMetrics)
+    Panels.setPillRects(screen.name, pillRects)
     TestDriver.registerBar(screen.name, root)
   }
 

@@ -21,6 +21,9 @@ Singleton {
   signal closeCleared(string name, string screen)
   property var clusterWidths: ({})
   property var clusterRights: ({})
+  property var pillRects: ({})
+  property var pillDrains: ({})
+  property real animSlowdown: 1
   property var bannerMetrics: ({})
   property var bannerBell: ({})
   property var closingScreens: ({})
@@ -77,6 +80,31 @@ Singleton {
 
   function clusterRight(screen) {
     return mapNumber(clusterRights, screen)
+  }
+
+  function setPillRects(screen, rects) {
+    pillRects = setMapValue(pillRects, screen, rects)
+  }
+
+  function setPillDrain(screen, name, level, alpha, square) {
+    pillDrains = setMapValue(pillDrains, screen + "/" + name, {
+      level: level,
+      alpha: alpha,
+      square: square
+    })
+  }
+
+  function pillDrain(screen, name) {
+    return pillDrains[screen + "/" + name] || {
+      level: 0,
+      alpha: 1,
+      square: 0
+    }
+  }
+
+  function pillRect(screen, name) {
+    const rects = pillRects[screen]
+    return rects && rects[name] ? rects[name] : null
   }
 
   function setBannerMetrics(screen, metrics) {

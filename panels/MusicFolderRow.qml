@@ -20,7 +20,7 @@ Rectangle {
   width: parent ? parent.width : 0
   height: s(31)
   radius: s(8)
-  color: root.activeSource ? Qt.rgba(Theme.mauve.r, Theme.mauve.g, Theme.mauve.b, 0.18) : root.rowHovered ? Theme.surface : Theme.base
+  color: root.activeSource ? Qt.rgba(Theme.mauve.r, Theme.mauve.g, Theme.mauve.b, 0.18) : root.rowHovered ? Theme.surfaceHigh : Theme.surface
 
   function s(n) {
     return Math.round(n * Theme.scale)

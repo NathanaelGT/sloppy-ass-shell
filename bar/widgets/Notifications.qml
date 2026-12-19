@@ -12,13 +12,15 @@ BarButton {
   property bool merged: false
 
   readonly property bool merging: root.merge > 0 && root.merge < 1
-  readonly property real seal: root.smoothstep((root.merge - 0.65) / 0.35)
 
   fill: root.merged ? Qt.rgba(Theme.capsuleFill.r, Theme.capsuleFill.g, Theme.capsuleFill.b, 0) : Theme.capsuleFill
   hoverFill: root.merged ? "transparent" : Theme.capsuleHover
+  activeFill: root.merged ? "transparent" : Theme.panelWell
+  activeMix: Panels.pillDrain(root.screen.name, "notifications").level
+  drainAlpha: Panels.pillDrain(root.screen.name, "notifications").alpha
+  drainSquare: Panels.pillDrain(root.screen.name, "notifications").square
+  activeDrain: true
   active: Panels.openOn("notifications", root.screen.name)
-  bottomLeftRadius: root.seal * root.radius
-  bottomRightRadius: root.seal * root.radius
 
   onClicked: {
     if (Notifs.bannerVisible) {
@@ -70,11 +72,6 @@ BarButton {
         mergeAnim.start()
       }
     }
-  }
-
-  function smoothstep(value) {
-    const t = Math.max(0, Math.min(1, value))
-    return t * t * (3 - 2 * t)
   }
 
   Connections {
