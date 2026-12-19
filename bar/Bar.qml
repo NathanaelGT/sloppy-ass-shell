@@ -210,7 +210,7 @@ PanelWindow {
       target: root
       property: "leftRound"
       to: root.cornerRadius
-      duration: 200
+      duration: 133
       easing.type: Easing.OutCubic
     }
 
@@ -220,7 +220,7 @@ PanelWindow {
       target: root
       property: "rightRound"
       to: root.cornerRadius
-      duration: 200
+      duration: 133
       easing.type: Easing.OutCubic
     }
 
@@ -230,7 +230,7 @@ PanelWindow {
       target: root
       property: "bottomRadius"
       to: root.cornerRadius
-      duration: 200
+      duration: 133
       easing.type: Easing.OutCubic
     }
 

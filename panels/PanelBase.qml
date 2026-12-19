@@ -53,20 +53,19 @@ PanelWindow {
   property var morphFreeze: null
   property real morphOutFrom: 1
   property int morphHandoffFrames: 0
-  readonly property int morphDuration: Math.round(300 * Panels.animSlowdown)
-  readonly property real morphOutEnd: 0.35
-  readonly property real morphInStart: 0.15
+  readonly property int morphDuration: Math.round(200 * Panels.animSlowdown)
+  readonly property real morphFadeEnd: 0.7
   readonly property bool cardDeployed: open && (slideUnlocked || morphingIn || morphOwning) || morphingOut
   readonly property bool growMode: attached && stemEnabled && contentBorderColor.a > 0
   property real growT: 0
   readonly property real growTarget: growMode && cardDeployed ? 1 : 0
   readonly property bool growAnimates: !morphingIn && !morphingOut && !morphOwning && !morphedAway
   readonly property real growReferenceSize: 1400
-  readonly property int growDuration: Math.round(Math.max(220, Math.min(400, 400 * Math.sqrt(Math.hypot(cardWidth, cardHeight) / growReferenceSize))) * Panels.animSlowdown)
+  readonly property int growDuration: Math.round(Math.max(147, Math.min(267, 267 * Math.sqrt(Math.hypot(cardWidth, cardHeight) / growReferenceSize))) * Panels.animSlowdown)
   readonly property real flareSplit: 0.2
   readonly property real growStart: 0.08
   readonly property real flareT: growMode ? Math.min(stemProgress, smoothstep(growT / flareSplit)) : stemProgress
-  readonly property real growP: smoothstep((growT - growStart) / (1 - growStart))
+  readonly property real growP: 1 - Math.pow(1 - clamp01((growT - growStart) / (1 - growStart)), 3)
   readonly property real drainT: Math.pow(growT / 0.4, 1.5)
   readonly property real liquidTop: stemPill ? stemPill.y + (dockY + Theme.barThickness - stemPill.y) * drainT : 0
   readonly property real liquidBottom: stemPill ? liquidTop + stemPill.height : 0
@@ -135,7 +134,8 @@ PanelWindow {
   readonly property real morphY: growActive ? cardRect.y : lerp(morphFromRect.y, morphToRect.y, morphEase)
   readonly property real morphW: growActive ? growW - growInsetX * 2 : lerp(morphFromRect.width, morphToRect.width, morphEase)
   readonly property real morphH: growActive ? growH : lerp(morphFromRect.height, morphToRect.height, morphEase)
-  readonly property real contentOpacity: morphingIn ? 0 : morphOwning ? clamp01((Panels.morphT - morphInStart) / (1 - morphInStart)) : morphingOut ? morphOutFrom * (1 - clamp01(Panels.morphT / morphOutEnd)) : 1
+  readonly property real morphFade: smoothstep(Panels.morphT / morphFadeEnd)
+  readonly property real contentOpacity: morphingIn ? 0 : morphOwning ? morphFade : morphingOut ? morphOutFrom * (1 - morphFade) : 1
   property SmoothScroll scrollDriver: scrollerScroll
   readonly property alias scrollerItem: scroller
   default property alias cardData: bodyColumn.data
@@ -846,7 +846,7 @@ PanelWindow {
     target: root
     property: "stemProgress"
     to: 1
-    duration: 150 * Panels.animSlowdown
+    duration: 100 * Panels.animSlowdown
     easing.type: Easing.OutCubic
   }
 
@@ -856,7 +856,7 @@ PanelWindow {
     target: root
     property: "stemProgress"
     to: 0
-    duration: 150 * Panels.animSlowdown
+    duration: 100 * Panels.animSlowdown
     easing.type: Easing.OutCubic
   }
   readonly property int cardX: align === "center" ? Math.round((width - cardWidth) / 2) + horizontalOffset : align === "left" ? edge + horizontalOffset : width - cardWidth - edge + horizontalOffset
@@ -1124,7 +1124,7 @@ PanelWindow {
   Timer {
     id: closeDelay
 
-    interval: root.stemEnabled ? root.growDuration + Math.round(20 * Panels.animSlowdown) : Math.round(260 * Panels.animSlowdown)
+    interval: root.stemEnabled ? root.growDuration + Math.round(20 * Panels.animSlowdown) : Math.round(173 * Panels.animSlowdown)
     running: false
     onTriggered: if (Panels.isClosing(root.screenId)) {
       Panels.setClosing(root.screenId, false)
@@ -1311,7 +1311,7 @@ PanelWindow {
       Behavior on y {
         enabled: (!root.open || root.slideUnlocked) && !root.morphingIn && !root.morphingOut && !root.morphOwning
         NumberAnimation {
-          duration: 220 * Panels.animSlowdown
+          duration: 147 * Panels.animSlowdown
           easing.type: Easing.OutCubic
         }
       }
@@ -1788,7 +1788,8 @@ PanelWindow {
     opacity: root.contentOpacity * (1 - root.liquidAlpha)
     width: root.width
     height: root.height
-    preferredRendererType: Shape.CurveRenderer
+    layer.enabled: visible
+    layer.samples: 4
 
     ShapePath {
       fillColor: "transparent"
@@ -1807,7 +1808,8 @@ PanelWindow {
     visible: root.morphWellDrawn
     width: root.width
     height: root.height
-    preferredRendererType: Shape.CurveRenderer
+    layer.enabled: visible
+    layer.samples: 4
 
     ShapePath {
       fillColor: "transparent"
