@@ -15,13 +15,7 @@ PanelBase {
   animateCardHeight: true
   cardWidth: Panels.clusterWidth(root.screenId) + root.contentOuterPad * 2
   horizontalOffset: Panels.clusterRight(root.screenId) - Math.round((root.width - root.cardWidth) / 2) - root.cardWidth + root.contentOuterPad
-  contentOuterPad: 8
-  contentInset: 18
-  contentColor: Theme.panelWell
-  contentBorderColor: Theme.panelWellBorder
-  stemEnabled: true
-  stemRight: true
-  stemPill: Panels.pillRect(root.screenId, "music")
+  pillWell: true
   popupOpen: routePopup.opened
   cancelItem: root.activeEditor
   onCancelRequested: {

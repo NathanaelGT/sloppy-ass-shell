@@ -21,6 +21,8 @@ Singleton {
   signal closeCleared(string name, string screen)
   property var clusterWidths: ({})
   property var clusterRights: ({})
+  property var statusRights: ({})
+  property var barJoins: ({})
   property var pillRects: ({})
   property var pillDrains: ({})
   property real animSlowdown: 1
@@ -82,23 +84,47 @@ Singleton {
     return mapNumber(clusterRights, screen)
   }
 
+  function setStatusRight(screen, right) {
+    statusRights = setMapValue(statusRights, screen, right)
+  }
+
+  function statusRight(screen) {
+    return mapNumber(statusRights, screen)
+  }
+
+  function setBarJoin(name, screen, leftGap, rightGap) {
+    barJoins = setMapValue(barJoins, name, {
+      screen: screen,
+      left: leftGap,
+      right: rightGap
+    })
+  }
+
+  function barGap(screen, side) {
+    let gap = Infinity
+    for (const name in barJoins) {
+      const join = barJoins[name]
+      if (join.screen === screen) {
+        gap = Math.min(gap, side < 0 ? join.left : join.right)
+      }
+    }
+    return gap
+  }
+
   function setPillRects(screen, rects) {
     pillRects = setMapValue(pillRects, screen, rects)
   }
 
-  function setPillDrain(screen, name, level, alpha, square) {
-    pillDrains = setMapValue(pillDrains, screen + "/" + name, {
-      level: level,
-      alpha: alpha,
-      square: square
-    })
+  function setPillDrain(screen, name, drain) {
+    pillDrains = setMapValue(pillDrains, screen + "/" + name, drain)
   }
 
   function pillDrain(screen, name) {
     return pillDrains[screen + "/" + name] || {
       level: 0,
       alpha: 1,
-      square: 0
+      square: 0,
+      flush: 0
     }
   }
 

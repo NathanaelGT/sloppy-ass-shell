@@ -14,12 +14,7 @@ PanelBase {
   animateCardWidth: true
   cardWidth: Panels.clusterWidth(root.screenId) + root.contentOuterPad * 2
   horizontalOffset: Panels.clusterRight(root.screenId) - Math.round((root.width - root.cardWidth) / 2) - root.cardWidth + root.contentOuterPad
-  contentColor: Theme.panelWell
-  contentBorderColor: Theme.panelWellBorder
-  contentOuterPad: 8
-  contentInset: 18
-  stemEnabled: true
-  stemPill: Panels.pillRect(root.screenId, "notifications")
+  pillWell: true
   scrollDriver: notifScroll
   gutterData: ScrollGutter {
     id: notifGutter

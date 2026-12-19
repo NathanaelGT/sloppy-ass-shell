@@ -9,6 +9,7 @@ import "../services"
 PanelBase {
   id: root
   panelName: "network"
+  pillWell: true
   property string pending: ""
   property bool showPassword: false
   property string confirmForget: ""
@@ -840,7 +841,9 @@ PanelBase {
       if (!root.open) {
         root.closeScanCard()
       }
-      if (!root.open && root.device) {
+    }
+    function onShownChanged() {
+      if (!root.shown && root.device) {
         root.device.scannerEnabled = false
       }
     }

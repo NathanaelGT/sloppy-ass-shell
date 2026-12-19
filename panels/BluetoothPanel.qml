@@ -9,6 +9,7 @@ PanelBase {
   id: root
 
   panelName: "bluetooth"
+  pillWell: true
 
   property string expanded: ""
   property string confirmRemove: ""

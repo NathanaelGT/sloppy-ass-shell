@@ -13,11 +13,7 @@ BarButton {
 
   readonly property real iconOnlyWidth: icon.implicitWidth + Math.round(16 * Theme.scale)
 
-  activeFill: Theme.panelWell
-  activeMix: Panels.pillDrain(root.screen.name, "music").level
-  drainAlpha: Panels.pillDrain(root.screen.name, "music").alpha
-  drainSquare: Panels.pillDrain(root.screen.name, "music").square
-  activeDrain: true
+  drainScreen: root.screen.name
 
   Component.onCompleted: {
     TestDriver.register("musicPill", root.screen.name, root)

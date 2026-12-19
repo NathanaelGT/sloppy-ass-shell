@@ -10,6 +10,7 @@ PanelBase {
   id: root
 
   panelName: "volume"
+  pillWell: true
   popupOpen: routePopup.opened
   animateCardHeight: true
 

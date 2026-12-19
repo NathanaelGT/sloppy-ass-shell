@@ -10,6 +10,7 @@ BarButton {
 
   property var screen
   panelKey: "network"
+  drainScreen: root.screen.name
 
   active: Panels.openOn("network", root.screen.name)
 

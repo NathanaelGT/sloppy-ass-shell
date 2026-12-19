@@ -9,6 +9,7 @@ BarButton {
 
   property var screen
   panelKey: "battery"
+  drainScreen: root.screen.name
 
   readonly property int edgePad: Math.round(10 * Theme.scale)
 

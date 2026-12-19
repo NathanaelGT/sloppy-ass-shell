@@ -7,6 +7,7 @@ PanelBase {
   id: root
 
   panelName: "devices"
+  pillWell: true
 
   property var rowKeys: []
   property var activeEditor: null

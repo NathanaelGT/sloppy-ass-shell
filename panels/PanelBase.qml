@@ -14,12 +14,14 @@ PanelWindow {
 
   property string panelName: ""
   property string align: "right"
-  property int horizontalOffset: 0
+  property bool pillWell: false
+  property int horizontalOffset: pillWell && align === "right" ? Math.round(Panels.statusRight(screenId) + contentOuterPad - width + edge) : 0
   property string vertical: "top"
   property bool attached: true
   property bool concave: true
   property int topMargin: Theme.barThickness
-  property int cardWidth: Theme.panelWidth
+  property int cardWidth: Theme.panelWidth + wellWidthBonus
+  readonly property int wellWidthBonus: pillWell ? 2 * (contentOuterPad + contentInset - contentPad) : 0
   property int maxCardHeight: (modelData ? modelData.height : 10000) - Theme.barThickness - Math.round(40 * Theme.scale)
   property bool externalRequested: false
   property bool exclusiveFocus: false
@@ -32,20 +34,17 @@ PanelWindow {
   property var cancelItem: null
   property bool animateCardHeight: false
   property bool animateCardWidth: false
-  property bool stemEnabled: false
-  property bool stemRight: false
-  property var stemPill: null
+  property bool stemEnabled: pillWell
+  property var stemPill: pillWell ? Panels.pillRect(screenId, panelName) : null
   property real stemX: stemPill ? stemPill.x : 0
   property real stemWidth: stemPill ? stemPill.width : Theme.capsuleThickness
   property real stemProgress: 0
-  readonly property real stemGap: (Theme.barThickness - Theme.capsuleThickness) / 2
-  readonly property int stemTop: Math.floor(Theme.barThickness - root.stemGap)
   property bool slideUnlocked: true
   property bool geometrySettled: true
-  property color contentColor: "transparent"
-  property color contentBorderColor: "transparent"
-  property int contentInset: 0
-  property int contentOuterPad: contentPad
+  property color contentColor: pillWell ? Theme.panelWell : "transparent"
+  property color contentBorderColor: pillWell ? Theme.panelWellBorder : "transparent"
+  property int contentInset: pillWell ? 18 : 0
+  property int contentOuterPad: pillWell ? 8 : contentPad
   property bool closePending: false
   property bool morphingOut: false
   property bool morphingIn: false
@@ -59,7 +58,11 @@ PanelWindow {
   readonly property real morphInStart: 0.15
   readonly property bool cardDeployed: open && (slideUnlocked || morphingIn || morphOwning) || morphingOut
   readonly property bool growMode: attached && stemEnabled && contentBorderColor.a > 0
-  property real growT: growMode && cardDeployed ? 1 : 0
+  property real growT: 0
+  readonly property real growTarget: growMode && cardDeployed ? 1 : 0
+  readonly property bool growAnimates: !morphingIn && !morphingOut && !morphOwning && !morphedAway
+  readonly property real growReferenceSize: 1400
+  readonly property int growDuration: Math.round(Math.max(220, Math.min(400, 400 * Math.sqrt(Math.hypot(cardWidth, cardHeight) / growReferenceSize))) * Panels.animSlowdown)
   readonly property real flareSplit: 0.2
   readonly property real growStart: 0.08
   readonly property real flareT: growMode ? Math.min(stemProgress, smoothstep(growT / flareSplit)) : stemProgress
@@ -76,25 +79,32 @@ PanelWindow {
   property bool morphedAway: false
   property real neckFrom: 0
   readonly property real neckZip: 0.6
+  readonly property real neckCloseSpan: 0.3
+  readonly property real neckOpenStart: 0.05
   readonly property string morphPeer: Panels.morphState.screen !== screenId || panelName === "" ? "" : Panels.morphState.from === panelName ? Panels.morphState.to : Panels.morphState.to === panelName ? Panels.morphState.from : ""
   readonly property bool wellMorph: growMode && stemPill !== null && (morphingOut || morphingIn || morphOwning) && morphPeer !== "" && Panels.pillRect(screenId, morphPeer) !== null
-  readonly property real neck: !wellMorph ? (growMode && cardDeployed ? 1 : 0) : morphingOut ? neckFrom * (1 - smoothstep(Panels.morphT / neckZip)) : neckFrom + (1 - neckFrom) * smoothstep((Panels.morphT - (1 - neckZip)) / neckZip)
+  readonly property real neckCover: stemPill ? clamp01((Math.min(stemPill.x + stemPill.width, morphX + morphW - contentOuterPad) - Math.max(stemPill.x, morphX + contentOuterPad)) / stemPill.width) : 0
+  readonly property real neck: !wellMorph ? (growMode && cardDeployed ? 1 : 0) : neckCover * (morphingOut ? neckFrom * (1 - smoothstep(Panels.morphT / neckCloseSpan)) : neckFrom + (1 - neckFrom) * easeOut((Panels.morphT - neckOpenStart) / (1 - neckOpenStart)))
   readonly property real neckZ: clamp01(neck / neckZip)
   readonly property bool morphWellDrawn: wellMorph && !topDocked && (morphOwning || morphingOut && !Panels.morphReleased)
   readonly property var pillDrainState: growMode && panelName !== "" && stemPill ? (wellMorph ? ({
         level: 0.001,
         alpha: 1 - neck,
-        square: neckZ
+        square: neckZ,
+        flush: flushSide(1) ? 1 : flushSide(-1) ? -1 : 0
       }) : ({
         level: (liquidTop - stemPill.y) / stemPill.height,
         alpha: liquidAlpha,
-        square: clamp01((liquidTop - stemPill.y) / 2)
+        square: clamp01((liquidTop - stemPill.y) / 2),
+        flush: flushSide(1) ? 1 : flushSide(-1) ? -1 : 0
       })) : null
   readonly property bool growActive: growMode && growT < 1 && !morphingIn && !morphOwning && !morphingOut
   readonly property real stemFlare: Theme.barThickness / 2
   readonly property real growRoom: Math.min(stemFlare + Theme.rowRadius, liquidDepth)
-  readonly property real growX: lerp(stemX - contentOuterPad - (stemRight ? growRoom : 0), cardX, growP)
-  readonly property real growW: lerp(stemWidth + contentOuterPad * 2 + growRoom, cardWidth, growP)
+  readonly property real growRoomLeft: flushSide(-1) ? 0 : growRoom
+  readonly property real growRoomRight: flushSide(1) ? 0 : growRoom
+  readonly property real growX: lerp(stemX - contentOuterPad - growRoomLeft, cardX, growP)
+  readonly property real growW: lerp(stemWidth + contentOuterPad * 2 + growRoomLeft + growRoomRight, cardWidth, growP)
   readonly property real growInsetX: (contentOuterPad - Math.min(liquidDepth, contentOuterPad)) * (1 - growP)
   readonly property real liquidReach: liquidDepth + Math.min(liquidDepth, contentOuterPad)
   readonly property real growH: Math.max(cardHeight * growP, Math.min(cardHeight, liquidReach))
@@ -102,16 +112,13 @@ PanelWindow {
   readonly property real wellLeft: (growActive ? growX - cardX : 0) + contentOuterPad
   readonly property real wellRight: (growActive ? growX + growW - cardX : cardWidth) - contentOuterPad
   readonly property real wellBottom: (growActive ? growH : cardHeight) - contentOuterPad
-  readonly property real wellAvail: Math.max(0, stemRight ? stemX - cardX - wellLeft : cardX + wellRight - stemX - stemWidth)
-  readonly property real wellTopCorner: growMode ? Math.max(0, Math.min(Theme.rowRadius, wellAvail - filletRadius, wellBottom / 2)) : Math.min(Theme.rowRadius, wellAvail)
   readonly property real connectionBottom: wellBottom > 0 ? dockY + wellBottom : stemPill ? Math.max(stemPill.y + stemPill.height, liquidBottom) : 0
   readonly property real connectionBottomCorner: Math.max(dropRadius, Theme.rowRadius)
-  readonly property real connectionNearCorner: wellBottom > 0 ? Math.max(0, Math.min(connectionBottomCorner, wellBottom - wellTopCornerY)) : connectionBottomCorner
-  readonly property real connectionNear: wellBottom > 0 ? cardX + (stemRight ? wellLeft : wellRight) : stemPill ? (stemRight ? stemPill.x : stemPill.x + stemPill.width) : 0
-  readonly property real wellTopCornerY: growActive ? Math.max(wellTopCorner, Math.min(Theme.rowRadius, wellBottom / 2)) : wellTopCorner
-  readonly property real flareReach: Math.max(0, Math.min(stemFlare, wellAvail - Math.min(Theme.rowRadius, wellAvail / 2)))
-  readonly property real filletRadius: growMode ? Math.min(stemFlare * flareT, flareReach) : Math.min(stemFlare * stemProgress, wellAvail - wellTopCorner)
   readonly property bool morphActive: morphingOut || morphOwning || growActive
+  readonly property real barEdgeInset: screenId === "eDP-1" ? 0 : Theme.barMargin
+  readonly property bool barJoinable: attached && concave && shown && !topDocked && !morphingIn
+  readonly property real barGapLeft: barJoinable ? Math.max(0, (morphActive ? morphX : cardX) - barEdgeInset) : Infinity
+  readonly property real barGapRight: barJoinable ? Math.max(0, width - barEdgeInset - (morphActive ? morphX + morphW : cardX + cardWidth)) : Infinity
   readonly property real contentRise: growActive && stemPill ? shadowPad : 0
   readonly property bool surfaceShown: !growActive && !morphingIn && !morphOwning && !(morphingOut && (morphOutCard || Panels.morphReleased))
   readonly property var cardRect: ({
@@ -158,6 +165,10 @@ PanelWindow {
     const t = root.clamp01(value)
     return t * t * (3 - 2 * t)
   }
+  function easeOut(value) {
+    const t = root.clamp01(value)
+    return 1 - (1 - t) * (1 - t)
+  }
   function tryStartMorphIn() {
     if (!root.morphingIn || !root.geometrySettled || !Panels.morphFrom) {
       return
@@ -195,19 +206,198 @@ PanelWindow {
     }
     Panels.closeCleared(root.panelName, root.screenId)
   }
-  function flareCurve(near, inset) {
-    const s = root.stemRight ? 1 : -1
+  function flushSide(side) {
+    const pill = root.stemPill
+    if (!pill) {
+      return false
+    }
+    const pillEdge = side < 0 ? pill.x : pill.x + pill.width
+    const wellEdge = side < 0 ? root.cardX + root.contentOuterPad : root.cardX + root.cardWidth - root.contentOuterPad
+    return Math.abs(pillEdge - wellEdge) < 1.5
+  }
+  function pillEdge(side) {
+    const pill = root.stemPill
+    return pill ? (side < 0 ? pill.x : pill.x + pill.width) : 0
+  }
+  function sideAvail(side) {
+    return Math.max(0, side < 0 ? root.stemX - root.cardX - root.wellLeft : root.cardX + root.wellRight - root.stemX - root.stemWidth)
+  }
+  function sideFlareReach(side) {
+    const avail = root.sideAvail(side)
+    return Math.max(0, Math.min(root.stemFlare, avail - Math.min(Theme.rowRadius, avail / 2)))
+  }
+  function sideTopCorner(side) {
+    if (root.flushSide(side)) {
+      return 0
+    }
+    const fillet = Math.min(root.stemFlare * root.flareT, root.sideFlareReach(side))
+    return Math.max(0, Math.min(Theme.rowRadius, root.sideAvail(side) - fillet, root.wellBottom / 2))
+  }
+  function sideTopCornerY(side) {
+    const corner = root.sideTopCorner(side)
+    return root.growActive ? Math.max(corner, Math.min(Theme.rowRadius, root.wellBottom / 2)) : corner
+  }
+  function sideBottomCorner(side) {
+    const corner = root.connectionBottomCorner
+    return root.flushSide(side) || root.wellBottom <= 0 ? corner : Math.max(0, Math.min(corner, root.wellBottom - root.sideTopCornerY(side)))
+  }
+  function sideWellEdge(side) {
+    return root.flushSide(side) || root.wellBottom <= 0 ? root.pillEdge(side) : root.cardX + (side < 0 ? root.wellLeft : root.wellRight)
+  }
+  function flareCurve(side, inset) {
+    const near = root.pillEdge(side)
     const u = root.flareT
     const k = 0.5523
-    const flareX = root.flareReach * u
+    const flareX = root.sideFlareReach(side) * u
     const flareY = root.stemFlare * u
     return {
       foot: root.dockY + inset * (2 * u - 1),
-      footX: near - s * flareX,
-      handleX: near - s * flareX * (1 - k),
-      sideX: near + s * inset,
+      footX: near + side * flareX,
+      handleX: near + side * flareX * (1 - k),
+      sideX: near - side * inset,
       handleY: root.dockY - flareY * (1 - k),
       sideY: root.dockY - flareY
+    }
+  }
+  function emitSegments(segments) {
+    let d = ""
+    for (const segment of segments) {
+      if (segment.c === "L") {
+        d += ` L ${segment.p[0]} ${segment.p[1]}`
+      } else if (segment.c === "A") {
+        d += root.svgArc(segment.rx, segment.ry, segment.p[0], segment.p[1], segment.sweep)
+      } else {
+        d += ` C ${segment.c1[0]} ${segment.c1[1]} ${segment.c2[0]} ${segment.c2[1]} ${segment.p[0]} ${segment.p[1]}`
+      }
+    }
+    return d
+  }
+  function reverseChain(chain) {
+    const points = [chain.start].concat(chain.segments.map(segment => segment.p))
+    const segments = []
+    for (let i = chain.segments.length - 1; i >= 0; i--) {
+      const segment = chain.segments[i]
+      if (segment.c === "L") {
+        segments.push({
+          c: "L",
+          p: points[i]
+        })
+      } else if (segment.c === "A") {
+        segments.push({
+          c: "A",
+          rx: segment.rx,
+          ry: segment.ry,
+          sweep: 1 - segment.sweep,
+          p: points[i]
+        })
+      } else {
+        segments.push({
+          c: "C",
+          c1: segment.c2,
+          c2: segment.c1,
+          p: points[i]
+        })
+      }
+    }
+    return {
+      start: points[points.length - 1],
+      segments: segments
+    }
+  }
+  function pillTopPath(inset, radius) {
+    const pill = root.stemPill
+    const arc = Math.max(radius - inset, 0)
+    let d = root.svgArc(arc, arc, pill.x + radius, pill.y + inset, 1)
+    d += ` L ${pill.x + pill.width - radius} ${pill.y + inset}`
+    return d + root.svgArc(arc, arc, pill.x + pill.width - inset, pill.y + radius, 1)
+  }
+  function connectionSide(side) {
+    const pill = root.stemPill
+    const hw = Theme.panelWellBorderWidth / 2
+    const inward = -side
+    const sweep = value => side < 0 ? value : 1 - value
+    const pillRadius = Math.min(Theme.capsuleRadius, pill.height / 2)
+    const pillX = root.pillEdge(side) + inward * hw
+    const bottom = root.connectionBottom
+    const flare = root.flareCurve(side, hw)
+    const flareSegments = [
+      {
+        c: "L",
+        p: [flare.footX, flare.foot]
+      },
+      {
+        c: "C",
+        c1: [flare.handleX, flare.foot],
+        c2: [flare.sideX, flare.handleY],
+        p: [flare.sideX, flare.sideY]
+      }
+    ]
+    const segments = []
+    let start
+    if (root.wellBottom > 0) {
+      const edge = root.sideWellEdge(side)
+      const edgeX = edge + inward * hw
+      const corner = root.sideBottomCorner(side)
+      start = [edge + inward * corner, bottom - hw]
+      segments.push({
+        c: "A",
+        rx: corner - hw,
+        ry: corner - hw,
+        sweep: sweep(1),
+        p: [edgeX, bottom - corner]
+      })
+      if (!root.flushSide(side)) {
+        const topCorner = root.sideTopCorner(side)
+        const topCornerY = root.sideTopCornerY(side)
+        segments.push({
+          c: "L",
+          p: [edgeX, root.dockY + topCornerY]
+        })
+        segments.push(topCorner > hw ? {
+          c: "A",
+          rx: topCorner - hw,
+          ry: Math.max(topCornerY - hw, 0.01),
+          sweep: sweep(1),
+          p: [edge + inward * topCorner, root.dockY + hw]
+        } : {
+          c: "L",
+          p: [edgeX, root.dockY + hw]
+        })
+        segments.push(...flareSegments)
+      }
+    } else {
+      const corner = root.connectionBottomCorner
+      start = [root.pillEdge(side) + inward * corner, bottom - hw]
+      segments.push({
+        c: "A",
+        rx: corner - hw,
+        ry: corner - hw,
+        sweep: sweep(1),
+        p: [pillX, bottom - corner]
+      })
+      const ledge = Math.max(0, Math.min(Theme.rowRadius, bottom - corner - flare.foot, root.sideFlareReach(side) * root.flareT))
+      if (!root.flushSide(side) && bottom - corner >= flare.foot && ledge > 0) {
+        segments.push({
+          c: "L",
+          p: [pillX, flare.foot + ledge]
+        })
+        segments.push({
+          c: "A",
+          rx: ledge,
+          ry: ledge,
+          sweep: sweep(0),
+          p: [pillX - inward * ledge, flare.foot]
+        })
+        segments.push(...flareSegments)
+      }
+    }
+    segments.push({
+      c: "L",
+      p: [pillX, pill.y + pillRadius]
+    })
+    return {
+      start: start,
+      segments: segments
     }
   }
   function connectionPath() {
@@ -216,49 +406,11 @@ PanelWindow {
       return ""
     }
     const hw = Theme.panelWellBorderWidth / 2
-    const s = root.stemRight ? 1 : -1
-    const cw = root.stemRight ? 1 : 0
-    const arc = (r, x, y, sweep) => ` A ${Math.max(r - hw, 0.01)} ${Math.max(r - hw, 0.01)} 0 0 ${sweep} ${x} ${y}`
-    const top = pill.y
-    const pillRadius = Math.min(Theme.capsuleRadius, pill.height / 2)
-    const near = root.stemRight ? pill.x : pill.x + pill.width
-    const far = root.stemRight ? pill.x + pill.width : pill.x
-    const flare = root.flareCurve(near, hw)
-    let d = `M ${near + s * hw} ${top + pillRadius}`
-    d += arc(pillRadius, near + s * pillRadius, top + hw, cw)
-    d += ` L ${far - s * pillRadius} ${top + hw}`
-    d += arc(pillRadius, far - s * hw, top + pillRadius, cw)
-    if (root.wellBottom > 0) {
-      const wellTop = root.dockY
-      const wellBottom = root.connectionBottom
-      const wellNear = root.connectionNear
-      const bottomCorner = root.connectionBottomCorner
-      const nearCorner = root.connectionNearCorner
-      const topCorner = root.wellTopCorner
-      const topCornerY = root.wellTopCornerY
-      d += ` L ${far - s * hw} ${wellBottom - bottomCorner}`
-      d += arc(bottomCorner, far - s * bottomCorner, wellBottom - hw, cw)
-      d += ` L ${wellNear + s * nearCorner} ${wellBottom - hw}`
-      d += arc(nearCorner, wellNear + s * hw, wellBottom - nearCorner, cw)
-      d += ` L ${wellNear + s * hw} ${wellTop + topCornerY}`
-      d += topCorner > hw ? ` A ${topCorner - hw} ${Math.max(topCornerY - hw, 0.01)} 0 0 ${cw} ${wellNear + s * topCorner} ${wellTop + hw}` : ` L ${wellNear + s * hw} ${wellTop + hw}`
-    } else {
-      const bottom = root.connectionBottom
-      const bottomCorner = root.connectionBottomCorner
-      d += ` L ${far - s * hw} ${bottom - bottomCorner}`
-      d += arc(bottomCorner, far - s * bottomCorner, bottom - hw, cw)
-      d += ` L ${near + s * bottomCorner} ${bottom - hw}`
-      d += arc(bottomCorner, near + s * hw, bottom - bottomCorner, cw)
-      const ledge = Math.max(0, Math.min(Theme.rowRadius, bottom - bottomCorner - flare.foot, root.flareReach * root.flareT))
-      if (bottom - bottomCorner < flare.foot || ledge <= 0) {
-        return d + " Z"
-      }
-      d += ` L ${near + s * hw} ${flare.foot + ledge}`
-      d += ` A ${ledge} ${ledge} 0 0 ${1 - cw} ${near + s * hw - s * ledge} ${flare.foot}`
-    }
-    d += ` L ${flare.footX} ${flare.foot}`
-    d += ` C ${flare.handleX} ${flare.foot} ${flare.sideX} ${flare.handleY} ${flare.sideX} ${flare.sideY}`
-    return d + " Z"
+    const left = root.connectionSide(-1)
+    const right = root.reverseChain(root.connectionSide(1))
+    let d = `M ${left.start[0]} ${left.start[1]}` + root.emitSegments(left.segments)
+    d += root.pillTopPath(hw, Math.min(Theme.capsuleRadius, pill.height / 2))
+    return d + root.emitSegments(right.segments) + " Z"
   }
   function liquidStopY(slab, pointY) {
     return Math.max(slab.slabTop, Math.min(slab.slabTop + slab.height, pointY))
@@ -271,25 +423,37 @@ PanelWindow {
     const reach = clamp01((liquidStopY(slab, pointY) - root.liquidTop + root.liquidFeather) / root.liquidFeather)
     return Qt.tint(root.contentColor, Qt.rgba(drop.r, drop.g, drop.b, drop.a * Math.min(root.liquidAlpha, reach)))
   }
+  function flareDescent(top) {
+    const pill = root.stemPill
+    const left = pill.x
+    const right = pill.x + pill.width
+    const leftFlare = root.flareCurve(-1, 0)
+    const rightFlare = root.flareCurve(1, 0)
+    let d = ""
+    if (root.flushSide(-1)) {
+      d += ` L ${left} ${leftFlare.foot}`
+    } else {
+      d += ` L ${left} ${Math.max(top, leftFlare.sideY)} C ${left} ${leftFlare.handleY} ${leftFlare.handleX} ${leftFlare.foot} ${leftFlare.footX} ${leftFlare.foot}`
+    }
+    if (root.flushSide(1)) {
+      d += ` L ${right} ${rightFlare.foot}`
+    } else {
+      d += ` L ${rightFlare.footX} ${rightFlare.foot} C ${rightFlare.handleX} ${rightFlare.foot} ${right} ${rightFlare.handleY} ${right} ${Math.max(top, rightFlare.sideY)}`
+    }
+    return d
+  }
   function connectionFillPath() {
     const pill = root.stemPill
     if (!pill) {
       return ""
     }
     const bw = Theme.panelWellBorderWidth
-    const s = root.stemRight ? 1 : -1
-    const top = pill.y
-    const pillRadius = Math.min(Theme.capsuleRadius, pill.height / 2)
-    const near = root.stemRight ? pill.x : pill.x + pill.width
-    const far = root.stemRight ? pill.x + pill.width : pill.x
-    const flare = root.flareCurve(near, 0)
-    let d = `M ${near} ${top + pillRadius} L ${near} ${flare.sideY}`
-    d += ` C ${near} ${flare.handleY} ${flare.handleX} ${flare.foot} ${flare.footX} ${flare.foot}`
-    d += ` L ${far} ${flare.foot}`
-    d += ` L ${far} ${top + pillRadius} L ${far - s * bw} ${top + pillRadius}`
-    d += ` L ${far - s * bw} ${top + pill.height}`
-    d += ` L ${near + s * bw} ${top + pill.height}`
-    d += ` L ${near + s * bw} ${top + pillRadius}`
+    const top = pill.y + Math.min(Theme.capsuleRadius, pill.height / 2)
+    const left = pill.x
+    const right = pill.x + pill.width
+    let d = `M ${left} ${top}` + root.flareDescent(top)
+    d += ` L ${right} ${top} L ${right - bw} ${top} L ${right - bw} ${pill.y + pill.height}`
+    d += ` L ${left + bw} ${pill.y + pill.height} L ${left + bw} ${top}`
     return d + " Z"
   }
   function contentRisePath() {
@@ -298,24 +462,30 @@ PanelWindow {
       return ""
     }
     const top = root.dockY - root.contentRise
-    const near = root.stemRight ? pill.x : pill.x + pill.width
-    const far = root.stemRight ? pill.x + pill.width : pill.x
-    const flare = root.flareCurve(near, 0)
-    let d = `M ${near} ${top} L ${near} ${Math.max(top, flare.sideY)}`
-    d += ` C ${near} ${flare.handleY} ${flare.handleX} ${flare.foot} ${flare.footX} ${flare.foot}`
-    d += ` L ${far} ${flare.foot} L ${far} ${top}`
-    return d + " Z"
+    return `M ${pill.x} ${top}` + root.flareDescent(top) + ` L ${pill.x + pill.width} ${top} Z`
+  }
+  function wellCornerPatchPath() {
+    let d = ""
+    for (const side of [-1, 1]) {
+      const corner = root.sideTopCorner(side)
+      if (root.flushSide(side) || corner <= Theme.panelWellBorderWidth / 2) {
+        continue
+      }
+      const cornerY = root.sideTopCornerY(side)
+      const edge = root.cardX + (side < 0 ? root.wellLeft : root.wellRight)
+      d += `M ${edge} ${root.dockY + cornerY} L ${edge} ${root.dockY} L ${edge - side * corner} ${root.dockY} A ${corner} ${cornerY} 0 0 ${side < 0 ? 0 : 1} ${edge} ${root.dockY + cornerY} Z `
+    }
+    return d
   }
   function svgArc(rx, ry, x, y, sweep) {
     return rx > 0.01 && ry > 0.01 ? ` A ${rx} ${ry} 0 0 ${sweep} ${x} ${y}` : ` L ${x} ${y}`
   }
   function wellCornerRadius(rightSide) {
-    const center = root.morphX + root.morphW / 2
     let radius = Theme.rowRadius
     for (const name of [root.panelName, root.morphPeer]) {
-      const pill = Panels.pillRect(root.screenId, name)
-      if (pill && (pill.x + pill.width / 2 > center) === rightSide) {
-        radius = Math.min(radius, Theme.rowRadius * (1 - Panels.pillDrain(root.screenId, name).square))
+      const drain = Panels.pillDrain(root.screenId, name)
+      if (drain.flush === (rightSide ? 1 : -1)) {
+        radius = Math.min(radius, Theme.rowRadius * (1 - drain.square))
       }
     }
     return radius
@@ -349,64 +519,131 @@ PanelWindow {
     d += root.svgArc(low, low, left, bottom - low, 1)
     return d + " Z"
   }
+  function neckFarInset() {
+    const pill = root.stemPill
+    const hw = Theme.panelWellBorderWidth / 2
+    const gap = root.dockY - pill.y - pill.height + Theme.panelWellBorderWidth
+    const pillCorner = Math.max(0, Math.min(Theme.capsuleRadius, pill.height / 2) * (1 - root.neckZ) - hw)
+    const wellCorner = Math.max(0, Theme.rowRadius * (1 - root.neckZ) - hw)
+    const farCorner = Math.max(pillCorner, wellCorner)
+    return {
+      pillCorner: pillCorner,
+      wellCorner: wellCorner,
+      inset: farCorner + Math.min(gap / 2, farCorner),
+      gap: gap
+    }
+  }
+  function neckSide(side, fill) {
+    const pill = root.stemPill
+    const k = 0.5523
+    const hw = Theme.panelWellBorderWidth / 2
+    const inward = -side
+    const sweep = value => side < 0 ? value : 1 - value
+    const far = root.neckFarInset()
+    const pillRadius = Math.min(Theme.capsuleRadius, pill.height / 2)
+    const edgeX = root.pillEdge(side) + inward * hw
+    const pillBottom = pill.y + pill.height - hw
+    const wellTop = root.dockY + hw
+    const gap = far.gap
+    const segments = []
+    const pillCornerSegments = fill ? [] : [
+      {
+        c: "A",
+        rx: far.pillCorner,
+        ry: far.pillCorner,
+        sweep: sweep(1),
+        p: [edgeX, pillBottom - far.pillCorner]
+      },
+      {
+        c: "L",
+        p: [edgeX, pill.y + pillRadius]
+      }
+    ]
+    if (root.flushSide(side)) {
+      const bridge = edgeX + inward * far.inset
+      const topReach = far.inset - far.pillCorner
+      const bottomReach = far.inset - far.wellCorner
+      segments.push({
+        c: "A",
+        rx: bottomReach,
+        ry: Math.min(bottomReach, gap / 2),
+        sweep: sweep(0),
+        p: [bridge, wellTop - Math.min(bottomReach, gap / 2)]
+      })
+      segments.push({
+        c: "L",
+        p: [bridge, pillBottom + Math.min(topReach, gap / 2)]
+      })
+      segments.push({
+        c: "A",
+        rx: topReach,
+        ry: Math.min(topReach, gap / 2),
+        sweep: sweep(0),
+        p: [edgeX + inward * far.pillCorner, pillBottom]
+      })
+      segments.push(...pillCornerSegments)
+      return {
+        start: [edgeX + inward * far.wellCorner, wellTop],
+        segments: segments
+      }
+    }
+    const flare = root.smoothstep((root.neck - root.neckZip) / (1 - root.neckZip))
+    const topFillet = gap / 2 * (1 - root.neckZ)
+    const anchor = root.flushSide(-side) ? root.pillEdge(-side) + side * (hw + far.inset) : pill.x + pill.width / 2
+    const bridge = root.lerp(anchor, edgeX + inward * (far.pillCorner + topFillet), root.neckZ)
+    const flareHeight = root.lerp(gap - topFillet, root.stemFlare + hw, flare)
+    const flareTop = wellTop - flareHeight
+    segments.push({
+      c: "C",
+      c1: [bridge + side * flareHeight * (1 - k), wellTop],
+      c2: [bridge, flareTop + flareHeight * k],
+      p: [bridge, flareTop]
+    })
+    if (flareTop < pillBottom + topFillet - 0.01) {
+      segments.push({
+        c: "L",
+        p: fill ? [edgeX, pillBottom] : [edgeX, pill.y + pillRadius]
+      })
+    } else {
+      segments.push({
+        c: "L",
+        p: [bridge, pillBottom + topFillet]
+      })
+      segments.push({
+        c: "A",
+        rx: topFillet,
+        ry: topFillet,
+        sweep: sweep(0),
+        p: [bridge - inward * topFillet, pillBottom]
+      })
+      if (!fill) {
+        segments.push({
+          c: "L",
+          p: [edgeX + inward * far.pillCorner, pillBottom]
+        })
+        segments.push(...pillCornerSegments)
+      }
+    }
+    return {
+      start: [bridge + side * flareHeight, wellTop],
+      segments: segments
+    }
+  }
   function neckPath(fill) {
     const pill = root.stemPill
     if (!pill) {
       return ""
     }
-    const k = 0.5523
     const hw = Theme.panelWellBorderWidth / 2
-    const s = root.stemRight ? 1 : -1
-    const convex = root.stemRight ? 1 : 0
-    const concave = 1 - convex
-    const zip = root.neckZ
-    const flare = root.smoothstep((root.neck - root.neckZip) / (1 - root.neckZip))
-    const pillRadius = Math.max(0, Math.min(Theme.capsuleRadius, pill.height / 2) - hw)
-    const nearX = (root.stemRight ? pill.x : pill.x + pill.width) + s * hw
-    const farX = (root.stemRight ? pill.x + pill.width : pill.x) - s * hw
-    const pillTop = pill.y + hw
-    const pillBottom = pill.y + pill.height - hw
-    const wellTop = root.dockY + hw
-    const gap = wellTop - pillBottom
-    const pillCorner = Math.max(0, Math.min(Theme.capsuleRadius, pill.height / 2) * (1 - zip) - hw)
-    const wellCorner = Math.max(0, Theme.rowRadius * (1 - zip) - hw)
-    const farCorner = Math.max(pillCorner, wellCorner)
-    const farInset = farCorner + Math.min(gap / 2, farCorner)
-    const bridgeFar = farX - s * farInset
-    const topFillet = gap / 2 * (1 - zip)
-    const bridgeNear = root.lerp(bridgeFar, nearX + s * (pillCorner + topFillet), zip)
-    const flareHeight = root.lerp(gap - topFillet, root.stemFlare + hw, flare)
-    const flareTop = wellTop - flareHeight
-    const footX = bridgeNear - s * flareHeight
-    const coverY = wellTop + hw + 0.5
-    let d = fill ? `M ${footX} ${coverY} L ${footX} ${wellTop}` : `M ${footX} ${wellTop}`
-    d += ` C ${bridgeNear - s * flareHeight * (1 - k)} ${wellTop} ${bridgeNear} ${flareTop + flareHeight * k} ${bridgeNear} ${flareTop}`
-    if (flareTop < pillBottom + topFillet - 0.01) {
-      d += fill ? ` L ${nearX} ${pillBottom}` : ""
-    } else {
-      d += ` L ${bridgeNear} ${pillBottom + topFillet}`
-      d += root.svgArc(topFillet, topFillet, bridgeNear - s * topFillet, pillBottom, concave)
-      if (!fill) {
-        d += ` L ${nearX + s * pillCorner} ${pillBottom}`
-        d += root.svgArc(pillCorner, pillCorner, nearX, pillBottom - pillCorner, convex)
-      }
-    }
-    if (fill) {
-      d += ` L ${farX - s * pillCorner} ${pillBottom}`
-    } else {
-      d += ` L ${nearX} ${pillTop + pillRadius}`
-      d += root.svgArc(pillRadius, pillRadius, nearX + s * pillRadius, pillTop, convex)
-      d += ` L ${farX - s * pillRadius} ${pillTop}`
-      d += root.svgArc(pillRadius, pillRadius, farX, pillTop + pillRadius, convex)
-      d += ` L ${farX} ${pillBottom - pillCorner}`
-      d += root.svgArc(pillCorner, pillCorner, farX - s * pillCorner, pillBottom, convex)
-    }
-    const topReach = farInset - pillCorner
-    const bottomReach = farInset - wellCorner
-    d += root.svgArc(topReach, Math.min(topReach, gap / 2), bridgeFar, pillBottom + Math.min(topReach, gap / 2), concave)
-    d += ` L ${bridgeFar} ${wellTop - Math.min(bottomReach, gap / 2)}`
-    d += root.svgArc(bottomReach, Math.min(bottomReach, gap / 2), farX - s * wellCorner, wellTop, concave)
-    return fill ? d + ` L ${farX - s * wellCorner} ${coverY} Z` : d
+    const coverY = root.dockY + Theme.panelWellBorderWidth + 0.5
+    const left = root.neckSide(-1, fill)
+    const rightChain = root.neckSide(1, fill)
+    const right = root.reverseChain(rightChain)
+    let d = fill ? `M ${left.start[0]} ${coverY} L ${left.start[0]} ${left.start[1]}` : `M ${left.start[0]} ${left.start[1]}`
+    d += root.emitSegments(left.segments)
+    d += fill ? ` L ${right.start[0]} ${right.start[1]}` : root.pillTopPath(hw, Math.min(Theme.capsuleRadius, pill.height / 2))
+    d += root.emitSegments(right.segments)
+    return fill ? d + ` L ${rightChain.start[0]} ${coverY} Z` : d
   }
   function finishClose() {
     if (!root.closePending || !root.attached) {
@@ -565,20 +802,42 @@ PanelWindow {
     }
   }
 
-  Behavior on growT {
-    enabled: !root.morphingIn && !root.morphingOut && !root.morphOwning && !root.morphedAway
-    NumberAnimation {
-      duration: 400 * Panels.animSlowdown
-      easing.type: Easing.Linear
+  onGrowTargetChanged: root.syncGrow()
+
+  function syncGrow() {
+    if (root.growAnimates) {
+      growAnim.to = root.growTarget
+      growAnim.duration = root.growDuration
+      growAnim.restart()
+    } else {
+      growAnim.stop()
+      root.growT = root.growTarget
     }
+  }
+
+  NumberAnimation {
+    id: growAnim
+
+    target: root
+    property: "growT"
+    easing.type: Easing.Linear
   }
 
   onGrowTChanged: if (root.growMode && root.growT <= 0) {
     root.finishClose()
   }
 
+  onBarGapLeftChanged: root.publishBarJoin()
+  onBarGapRightChanged: root.publishBarJoin()
+
+  function publishBarJoin() {
+    if (root.panelName !== "") {
+      Panels.setBarJoin(root.panelName, root.screenId, root.barGapLeft, root.barGapRight)
+    }
+  }
+
   onPillDrainStateChanged: if (root.pillDrainState) {
-    Panels.setPillDrain(root.screenId, root.panelName, root.pillDrainState.level, root.pillDrainState.alpha, root.pillDrainState.square)
+    Panels.setPillDrain(root.screenId, root.panelName, root.pillDrainState)
   }
 
   NumberAnimation {
@@ -865,7 +1124,7 @@ PanelWindow {
   Timer {
     id: closeDelay
 
-    interval: Math.round((root.stemEnabled ? 420 : 260) * Panels.animSlowdown)
+    interval: root.stemEnabled ? root.growDuration + Math.round(20 * Panels.animSlowdown) : Math.round(260 * Panels.animSlowdown)
     running: false
     onTriggered: if (Panels.isClosing(root.screenId)) {
       Panels.setClosing(root.screenId, false)
@@ -967,6 +1226,8 @@ PanelWindow {
         surfaceColor: Theme.base
         edgeMargin: root.cornerRadius
         cornerRadius: root.cornerRadius
+        leftCornerMax: root.barGapLeft / 2
+        rightCornerMax: root.barGapRight / 2
         barWidth: root.cardWidth
         barHeight: root.cardHeight
         width: parent.width
@@ -1008,6 +1269,8 @@ PanelWindow {
           edgeMargin: root.cornerRadius
           cornerRadius: !(root.growActive ? root.cardRect : root.morphToRect).concave ? 0 : root.growActive ? Math.min(root.cornerRadius * root.growP * root.growP, root.morphH / 2) : root.cornerRadius
           bottomRadius: root.growActive ? Math.min(root.cornerRadius, root.morphH / 2) : root.cornerRadius
+          leftCornerMax: root.barGapLeft / 2
+          rightCornerMax: root.barGapRight / 2
           barWidth: root.morphW
           barHeight: root.morphH
         }
@@ -1072,6 +1335,8 @@ PanelWindow {
         surfaceColor: Theme.base
         edgeMargin: root.cornerRadius
         cornerRadius: root.cornerRadius
+        leftCornerMax: root.barGapLeft / 2
+        rightCornerMax: root.barGapRight / 2
         barWidth: root.cardWidth
         barHeight: root.cardHeight
         visible: false
@@ -1156,8 +1421,8 @@ PanelWindow {
               width: Math.max(0, root.wellRight - root.wellLeft)
               height: Math.max(0, root.wellBottom)
               radius: Theme.rowRadius
-              topLeftRadius: root.stemRight ? root.wellTopCorner : 0
-              topRightRadius: root.stemRight ? 0 : root.wellTopCorner
+              topLeftRadius: root.growMode ? root.sideTopCorner(-1) : radius
+              topRightRadius: root.growMode ? root.sideTopCorner(1) : radius
               color: root.contentColor
               antialiasing: true
             }
@@ -1172,8 +1437,8 @@ PanelWindow {
               y: slabTop - root.dockY - root.growShift
               width: Math.max(1, root.wellRight - root.wellLeft)
               height: Math.max(1, Math.max(root.dockY + root.wellBottom, root.liquidBottom) - slabTop)
-              bottomLeftRadius: Math.min(root.stemRight ? root.connectionNearCorner : root.connectionBottomCorner, width / 2, height / 2)
-              bottomRightRadius: Math.min(root.stemRight ? root.connectionBottomCorner : root.connectionNearCorner, width / 2, height / 2)
+              bottomLeftRadius: Math.min(root.sideBottomCorner(-1), width / 2, height / 2)
+              bottomRightRadius: Math.min(root.sideBottomCorner(1), width / 2, height / 2)
               antialiasing: true
               gradient: Gradient {
                 GradientStop {
@@ -1392,38 +1657,6 @@ PanelWindow {
   }
 
   Item {
-    id: stem
-
-    visible: root.stemEnabled && !root.growMode && root.stemProgress > 0 && !root.topDocked
-    x: root.stemX
-    y: root.stemTop
-    width: root.stemWidth
-    height: (Theme.barThickness - root.stemTop) * root.stemProgress
-
-    property color fill: root.requested ? Theme.capsuleHover : Theme.capsuleFill
-
-    Behavior on fill {
-      ColorAnimation {
-        duration: 120
-      }
-    }
-
-    Rectangle {
-      anchors.fill: parent
-      color: stem.fill
-      antialiasing: true
-    }
-
-    InnerFillet {
-      x: root.stemRight ? -radius + 1 : stem.width - 1
-      y: stem.height - radius
-      mirror: !root.stemRight
-      radius: root.filletRadius
-      color: stem.fill
-    }
-  }
-
-  Item {
     id: connectionReveal
 
     z: -1
@@ -1509,10 +1742,7 @@ PanelWindow {
   Shape {
     id: wellCornerPatch
 
-    readonly property real wellNear: root.cardX + (root.stemRight ? root.wellLeft : root.wellRight)
-    readonly property real side: root.stemRight ? 1 : -1
-
-    visible: connectionReveal.visible && root.growActive && root.wellTopCorner > Theme.panelWellBorderWidth / 2
+    visible: connectionReveal.visible && root.growActive
     width: root.width
     height: root.height
     preferredRendererType: Shape.CurveRenderer
@@ -1522,7 +1752,7 @@ PanelWindow {
       strokeColor: "transparent"
 
       PathSvg {
-        path: `M ${wellCornerPatch.wellNear} ${root.dockY + root.wellTopCornerY} L ${wellCornerPatch.wellNear} ${root.dockY} L ${wellCornerPatch.wellNear + wellCornerPatch.side * root.wellTopCorner} ${root.dockY} A ${root.wellTopCorner} ${root.wellTopCornerY} 0 0 ${root.stemRight ? 0 : 1} ${wellCornerPatch.wellNear} ${root.dockY + root.wellTopCornerY} Z`
+        path: root.wellCornerPatchPath()
       }
     }
   }
@@ -1530,12 +1760,11 @@ PanelWindow {
   Shape {
     id: dropCorners
 
-    readonly property real far: root.stemPill ? (root.stemRight ? root.stemPill.x + root.stemPill.width : root.stemPill.x) : 0
-    readonly property real edgeLeft: Math.min(far, root.connectionNear)
-    readonly property real edgeRight: Math.max(far, root.connectionNear)
+    readonly property real edgeLeft: root.sideWellEdge(-1)
+    readonly property real edgeRight: root.sideWellEdge(1)
     readonly property real dropBottom: root.connectionBottom
-    readonly property real rLeft: root.stemRight ? root.connectionNearCorner : root.connectionBottomCorner
-    readonly property real rRight: root.stemRight ? root.connectionBottomCorner : root.connectionNearCorner
+    readonly property real rLeft: root.sideBottomCorner(-1)
+    readonly property real rRight: root.sideBottomCorner(1)
 
     visible: connectionReveal.visible && root.growActive
     width: root.width

@@ -28,6 +28,10 @@ PanelWindow {
   readonly property bool closingHere: Panels.isClosing(screen.name)
   property bool explorerJoined: false
   property real bottomRadius: cornerRadius
+  readonly property real joinGapLeft: Panels.barGap(screen.name, -1)
+  readonly property real joinGapRight: Panels.barGap(screen.name, 1)
+  property real leftRound: cornerRadius
+  property real rightRound: cornerRadius
   readonly property int barWidth: screen.width - edgeMargin * 2
   readonly property int centerGap: Math.round(4 * Theme.scale)
   readonly property real clockRestX: Math.round((screen.width - clockWidget.fullWidth) / 2)
@@ -56,8 +60,14 @@ PanelWindow {
         width: notifWidget.width,
         height: notifWidget.height,
         color: notifWidget.restColor
-      }
+      },
+      devices: statusPill(devicesWidget),
+      network: statusPill(networkWidget),
+      bluetooth: statusPill(bluetoothWidget),
+      volume: statusPill(volumeWidget),
+      battery: statusPill(batteryWidget)
     })
+  readonly property int statusRight: Math.round(statusRow.x + statusRow.width)
   readonly property var bellDefaults: ({
       hovered: false,
       separation: 1,
@@ -69,7 +79,10 @@ PanelWindow {
   onClusterWidthChanged: Panels.setClusterWidth(screen.name, clusterWidth)
   onClusterRightChanged: Panels.setClusterRight(screen.name, clusterRight)
   onBannerMetricsChanged: Panels.setBannerMetrics(screen.name, bannerMetrics)
+  onJoinGapLeftChanged: root.syncJoinRound(root.joinGapLeft, leftRoundAnim, "leftRound")
+  onJoinGapRightChanged: root.syncJoinRound(root.joinGapRight, rightRoundAnim, "rightRound")
   onPillRectsChanged: Panels.setPillRects(screen.name, pillRects)
+  onStatusRightChanged: Panels.setStatusRight(screen.name, statusRight)
   onExplorerHereChanged: {
     if (root.explorerHere) {
       bottomRoundAnim.stop()
@@ -88,7 +101,27 @@ PanelWindow {
     Panels.setClusterRight(screen.name, clusterRight)
     Panels.setBannerMetrics(screen.name, bannerMetrics)
     Panels.setPillRects(screen.name, pillRects)
+    Panels.setStatusRight(screen.name, statusRight)
     TestDriver.registerBar(screen.name, root)
+  }
+
+  function syncJoinRound(gap, anim, property) {
+    if (gap === Infinity) {
+      anim.restart()
+      return
+    }
+    anim.stop()
+    root[property] = Math.min(root.cornerRadius, gap / 2)
+  }
+
+  function statusPill(widget) {
+    return {
+      x: statusRow.x + widget.x,
+      y: statusRow.y + widget.y,
+      width: widget.width,
+      height: widget.height,
+      color: widget.restColor
+    }
   }
 
   function testState() {
@@ -172,6 +205,26 @@ PanelWindow {
     }
 
     NumberAnimation {
+      id: leftRoundAnim
+
+      target: root
+      property: "leftRound"
+      to: root.cornerRadius
+      duration: 200
+      easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+      id: rightRoundAnim
+
+      target: root
+      property: "rightRound"
+      to: root.cornerRadius
+      duration: 200
+      easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
       id: bottomRoundAnim
 
       target: root
@@ -191,7 +244,8 @@ PanelWindow {
       surfaceColor: Theme.base
       edgeMargin: root.edgeMargin
       cornerRadius: root.cornerRadius
-      bottomRadius: root.bottomRadius
+      bottomLeftRadius: Math.min(root.bottomRadius, root.leftRound)
+      bottomRightRadius: Math.min(root.bottomRadius, root.rightRound)
       barWidth: root.barWidth
       barHeight: Theme.barThickness
       visible: false
@@ -267,6 +321,8 @@ PanelWindow {
       }
 
       Row {
+        id: statusRow
+
         anchors.right: parent.right
         anchors.rightMargin: root.edgeMargin + Math.round(6 * Theme.scale)
         anchors.verticalCenter: parent.verticalCenter
@@ -276,18 +332,28 @@ PanelWindow {
           screen: root.screen
         }
         Devices {
+          id: devicesWidget
+
           screen: root.screen
         }
         Network {
+          id: networkWidget
+
           screen: root.screen
         }
         Bluetooth {
+          id: bluetoothWidget
+
           screen: root.screen
         }
         Volume {
+          id: volumeWidget
+
           screen: root.screen
         }
         Battery {
+          id: batteryWidget
+
           screen: root.screen
         }
       }

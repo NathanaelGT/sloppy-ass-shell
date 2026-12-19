@@ -15,12 +15,14 @@ Rectangle {
   property string panelKey: ""
   property color fill: capsule ? Theme.capsuleFill : "transparent"
   property color hoverFill: capsule ? Theme.capsuleHover : Theme.surface
-  property color activeFill: hoverFill
+  property string drainScreen: ""
+  readonly property var drain: Panels.pillDrain(drainScreen, panelKey)
+  property bool activeDrain: drainScreen !== ""
+  property color activeFill: activeDrain ? Theme.panelWell : hoverFill
   property real activeShown: active ? 1 : 0
-  property real activeMix: activeShown
-  property bool activeDrain: false
-  property real drainAlpha: 1
-  property real drainSquare: 0
+  property real activeMix: activeDrain ? drain.level : activeShown
+  property real drainAlpha: activeDrain ? drain.alpha : 1
+  property real drainSquare: activeDrain ? drain.square : 0
   property color restColor: hovered ? hoverFill : fill
   property color borderColor: "transparent"
   property int borderWidth: 0

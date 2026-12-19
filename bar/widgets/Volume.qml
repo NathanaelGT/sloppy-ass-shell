@@ -9,6 +9,7 @@ BarButton {
 
   property var screen
   panelKey: "volume"
+  drainScreen: root.screen.name
 
   active: Panels.openOn("volume", root.screen.name)
 

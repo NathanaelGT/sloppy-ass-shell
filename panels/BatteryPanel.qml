@@ -9,7 +9,8 @@ PanelBase {
   id: root
 
   panelName: "battery"
-  cardWidth: Theme.panelWidth * 2
+  pillWell: true
+  cardWidth: Theme.panelWidth * 2 + root.wellWidthBonus
   exclusiveKeyboard: true
   typingActive: filterInput.activeFocus || root.procFiltered
   popupOpen: procMenu.opened
@@ -1827,7 +1828,7 @@ PanelBase {
         readonly property bool hasBar: bar.label !== ""
         readonly property real bodyPad: Math.round(6 * Theme.scale)
 
-        width: (root.contentWidth - Theme.gap) / 2
+        width: (root.contentInnerWidth - Theme.gap) / 2
         radius: Theme.cardRadius
         color: Theme.surface
         antialiasing: true
@@ -2266,7 +2267,7 @@ PanelBase {
   }
 
   Column {
-    width: root.contentWidth
+    width: root.contentInnerWidth
     spacing: 0
 
     Rectangle {
@@ -2367,7 +2368,7 @@ PanelBase {
 
           readonly property real rowH: Math.round(22 * Theme.scale)
           readonly property real rowGap: Math.round(3 * Theme.scale)
-          readonly property real avail: root.maxCardHeight - (root.contentPad * 2 + Theme.gap * 4 + rowGap * 2 + Math.round(18 * Theme.scale) + 1 + powerHeader.height + statGrid.height + procFilterBox.height)
+          readonly property real avail: root.maxCardHeight - (root.contentPad + root.contentOuterPad + root.contentInset + Theme.gap * 4 + rowGap * 2 + Math.round(18 * Theme.scale) + 1 + powerHeader.height + statGrid.height + procFilterBox.height)
           readonly property int uncappedRows: Math.max(0, Math.floor((avail + rowGap) / (rowH + rowGap)))
           readonly property int rowCount: Math.max(1, Math.min(root.procMax, uncappedRows))
           readonly property real rowFill: rowCount * rowH + (rowCount - 1) * rowGap

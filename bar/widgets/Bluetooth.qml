@@ -10,6 +10,7 @@ BarButton {
 
   property var screen
   panelKey: "bluetooth"
+  drainScreen: root.screen.name
 
   active: Panels.openOn("bluetooth", root.screen.name)
 

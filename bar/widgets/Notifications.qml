@@ -16,10 +16,7 @@ BarButton {
   fill: root.merged ? Qt.rgba(Theme.capsuleFill.r, Theme.capsuleFill.g, Theme.capsuleFill.b, 0) : Theme.capsuleFill
   hoverFill: root.merged ? "transparent" : Theme.capsuleHover
   activeFill: root.merged ? "transparent" : Theme.panelWell
-  activeMix: Panels.pillDrain(root.screen.name, "notifications").level
-  drainAlpha: Panels.pillDrain(root.screen.name, "notifications").alpha
-  drainSquare: Panels.pillDrain(root.screen.name, "notifications").square
-  activeDrain: true
+  drainScreen: root.screen.name
   active: Panels.openOn("notifications", root.screen.name)
 
   onClicked: {
