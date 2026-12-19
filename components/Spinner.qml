@@ -33,7 +33,7 @@ Item {
     }
   }
 
-  RotationAnimator on rotation {
+  NumberAnimation on rotation {
     from: 0
     to: 360
     duration: 900

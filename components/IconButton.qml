@@ -49,7 +49,7 @@ Rectangle {
     color: root.iconColor
     font.pixelSize: root.glyphSize
 
-    RotationAnimator on rotation {
+    NumberAnimation on rotation {
       from: 0
       to: 360
       duration: 1000
