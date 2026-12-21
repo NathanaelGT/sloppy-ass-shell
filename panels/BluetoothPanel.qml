@@ -548,6 +548,7 @@ PanelBase {
     icon: root.enabled ? "bluetooth" : "bluetooth-off"
     text: !root.enabled ? (root.adapter ? "Bluetooth is off" : "No Bluetooth adapter found") : root.scanning ? "Scanning" : "No devices found"
     rolling: root.enabled && root.rows.length === 0 && root.scanning
+    animateHeight: root.geometrySettled
   }
 
   SectionList {
@@ -555,6 +556,7 @@ PanelBase {
 
     visible: root.enabled && count > 0
     height: visible ? contentHeight : 0
+    reorderAnimation: root.geometrySettled
     entries: root.rows
     sections: ({
         connected: root.connectedExpanded,

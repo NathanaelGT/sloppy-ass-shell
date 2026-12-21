@@ -1176,11 +1176,13 @@ PanelBase {
     icon: !root.enabled ? "wifi-off" : "wifi"
     text: !root.enabled ? "Wi-Fi is off" : "Scanning"
     rolling: root.enabled && root.rows.length === 0
+    animateHeight: root.geometrySettled
   }
   SectionList {
     id: list
     visible: root.enabled && count > 0 && !root.scanOpen
     height: visible ? contentHeight : 0
+    reorderAnimation: root.geometrySettled
     entries: root.rows
     sections: ({
         connected: root.connectedExpanded,
@@ -1281,6 +1283,7 @@ PanelBase {
       opacity: entry.shown ? 1 : 0
       clip: true
       Behavior on height {
+        enabled: root.geometrySettled
         NumberAnimation {
           duration: 220
           easing.type: Easing.OutCubic

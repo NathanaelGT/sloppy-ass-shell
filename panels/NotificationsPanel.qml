@@ -439,7 +439,7 @@ PanelBase {
       spacing: Theme.gap
       reuseItems: true
       clip: true
-      cacheBuffer: Math.round(600 * Theme.scale)
+      cacheBuffer: 0
       interactive: contentHeight > height
       boundsBehavior: Flickable.StopAtBounds
 
@@ -674,6 +674,7 @@ PanelBase {
               width: Math.round(16 * Theme.scale)
               height: width
               sourceSize: Qt.size(width, height)
+              asynchronous: true
               source: Quickshell.iconPath(AppIcons.forNotification(notificationRow.lead.appIcon, notificationRow.lead.desktopEntry, notificationRow.lead.appName), "dialog-information")
             }
 
@@ -788,40 +789,47 @@ PanelBase {
                       color: Theme.surfaceHigh
                       clip: true
 
-                      Item {
+                      Loader {
                         anchors.fill: parent
-                        layer.enabled: true
-                        layer.effect: MultiEffect {
-                          maskEnabled: true
-                          maskSource: leadThumbMask
-                          maskSpreadAtMin: 1.0
-                          maskThresholdMin: 0.5
+                        active: leadThumb.visible
+
+                        sourceComponent: Item {
+                          Item {
+                            anchors.fill: parent
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                              maskEnabled: true
+                              maskSource: leadThumbMask
+                              maskSpreadAtMin: 1.0
+                              maskThresholdMin: 0.5
+                            }
+
+                            Image {
+                              anchors.fill: parent
+                              fillMode: Image.PreserveAspectCrop
+                              sourceSize: Qt.size(leadThumb.width, leadThumb.height)
+                              source: notificationRow.lead.active ? notificationRow.lead.imageSource : NotifStore.imageUrlFor(notificationRow.lead.id) || ""
+                              visible: notificationRow.lead.active || source !== ""
+                            }
+                          }
+
+                          Rectangle {
+                            id: leadThumbMask
+
+                            anchors.fill: parent
+                            visible: false
+                            radius: leadThumb.radius
+                            color: "white"
+                            antialiasing: true
+                            layer.enabled: true
+                          }
+
+                          Spinner {
+                            anchors.centerIn: parent
+                            visible: !notificationRow.lead.active && NotifStore.imageUrlFor(notificationRow.lead.id) === ""
+                            running: visible
+                          }
                         }
-
-                        Image {
-                          anchors.fill: parent
-                          fillMode: Image.PreserveAspectCrop
-                          sourceSize: Qt.size(leadThumb.width, leadThumb.height)
-                          source: notificationRow.lead.active ? notificationRow.lead.imageSource : NotifStore.imageUrlFor(notificationRow.lead.id) || ""
-                          visible: notificationRow.lead.active || source !== ""
-                        }
-                      }
-
-                      Rectangle {
-                        id: leadThumbMask
-
-                        anchors.fill: parent
-                        visible: false
-                        radius: leadThumb.radius
-                        color: "white"
-                        antialiasing: true
-                        layer.enabled: true
-                      }
-
-                      Spinner {
-                        anchors.centerIn: parent
-                        visible: !notificationRow.lead.active && NotifStore.imageUrlFor(notificationRow.lead.id) === ""
-                        running: visible
                       }
                     }
 

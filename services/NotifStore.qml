@@ -20,6 +20,11 @@ Singleton {
   property bool exhausted: false
   property bool loadingMore: false
   property var imageUrls: ({})
+  readonly property var dayLabelCache: ({
+      todayStart: 0,
+      tomorrowStart: 0,
+      labels: {}
+    })
   property var avatarKeys: ({})
   property string lastRaw: ""
   property int rawCode: 0
@@ -89,17 +94,27 @@ Singleton {
   }
 
   function dayLabel(ts) {
-    const d = new Date(ts * 1000)
-    const now = new Date()
-    const startOfDay = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-    const diff = Math.round((startOfDay(now) - startOfDay(d)) / 86400000)
-    if (diff <= 0) {
+    const cache = root.dayLabelCache
+    if (Date.now() >= cache.tomorrowStart) {
+      const now = new Date()
+      cache.todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+      cache.tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
+      cache.labels = {}
+    }
+    const ms = ts * 1000
+    if (ms >= cache.todayStart) {
       return "Today"
     }
-    if (diff === 1) {
-      return "Yesterday"
+    const quarterHour = Math.floor(ms / 900000)
+    const known = cache.labels[quarterHour]
+    if (known !== undefined) {
+      return known
     }
-    return Qt.formatDate(d, "dddd, d MMMM")
+    const d = new Date(ms)
+    const diff = Math.round((cache.todayStart - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400000)
+    const label = diff === 1 ? "Yesterday" : Qt.formatDate(d, "dddd, d MMMM")
+    cache.labels[quarterHour] = label
+    return label
   }
 
   function open() {

@@ -42,6 +42,7 @@ Singleton {
   property real morphT: 0
   property bool morphReleased: false
   readonly property var morphExcluded: ["tray", "window-switcher"]
+  property var hosts: ({})
 
   function isClosing(screen) {
     return closingScreens[screen] === true
@@ -66,6 +67,23 @@ Singleton {
   function mapNumber(map, screen) {
     const value = map[screen]
     return typeof value === "number" ? value : 0
+  }
+
+  function setHost(screen, host) {
+    hosts = setMapValue(hosts, screen, host)
+  }
+
+  function clearHost(screen, host) {
+    if (hosts[screen] !== host) {
+      return
+    }
+    const next = Object.assign({}, hosts)
+    delete next[screen]
+    hosts = next
+  }
+
+  function hostFor(screen) {
+    return hosts[screen] || null
   }
 
   function setClusterWidth(screen, width) {

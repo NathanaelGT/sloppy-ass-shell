@@ -7,7 +7,7 @@ import "../theme"
 import "../components"
 import "../services"
 
-PanelWindow {
+Item {
   id: root
 
   property var modelData
@@ -41,6 +41,7 @@ PanelWindow {
   property real stemProgress: 0
   property bool slideUnlocked: true
   property bool geometrySettled: true
+  property size settledSize: Qt.size(0, 0)
   property color contentColor: pillWell ? Theme.panelWell : "transparent"
   property color contentBorderColor: pillWell ? Theme.panelWellBorder : "transparent"
   property int contentInset: pillWell ? 18 : 0
@@ -60,6 +61,7 @@ PanelWindow {
   property real growT: 0
   readonly property real growTarget: growMode && cardDeployed ? 1 : 0
   readonly property bool growAnimates: !morphingIn && !morphingOut && !morphOwning && !morphedAway
+  readonly property int growLeadMs: 16
   readonly property real growReferenceSize: 1400
   readonly property int growDuration: Math.round(Math.max(147, Math.min(267, 267 * Math.sqrt(Math.hypot(cardWidth, cardHeight) / growReferenceSize))) * Panels.animSlowdown)
   readonly property real flareSplit: 0.2
@@ -661,6 +663,7 @@ PanelWindow {
     root.stopMorph()
     root.morphingIn = root.panelName !== "" && Panels.morphState.to === root.panelName && Panels.morphState.screen === root.screenId
     root.ownerFocused = Hypr.focusedScreenName === root.screenId
+    root.slideUnlocked = false
     open = true
     if (Panels.isClosing(root.screenId) && !root.morphingIn) {
       Panels.setClosing(root.screenId, false)
@@ -670,12 +673,16 @@ PanelWindow {
     root.geometrySettled = false
     geometrySettleTimer.restart()
     geometryHoldTimer.restart()
-    root.slideUnlocked = false
     if (root.stemEnabled) {
       stemSlideDelay.restart()
     }
     if (root.shown) {
       root.maybeOpened()
+    }
+    if (root.cardWidth === root.settledSize.width && root.cardHeight === root.settledSize.height) {
+      geometrySettleTimer.stop()
+      geometryHoldTimer.stop()
+      root.geometrySettled = true
     }
     root.tryStartMorphIn()
   }
@@ -700,7 +707,10 @@ PanelWindow {
   signal cancelRequested
   signal contentClicked(var globalPos)
 
-  screen: modelData
+  property var host: Panels.hostFor(screenId)
+  parent: host ? host.contentItem : null
+  anchors.fill: parent
+  z: morphingOut ? 2 : requested ? 1 : 0
   readonly property string screenId: modelData ? modelData.name : ""
   readonly property int edge: screenId === "eDP-1" ? Theme.cardRadius : Theme.barMargin + (attached ? Theme.menuRightInset : 0)
   readonly property bool requested: panelName === "" ? externalRequested : (Panels.panel === panelName && Panels.screenName === screenId)
@@ -732,22 +742,10 @@ PanelWindow {
   readonly property bool exitCloseHold: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
   readonly property bool keepOpen: exitCloseHold || (root.scrollDriver ? root.scrollDriver.animating : false)
 
-  color: "transparent"
   readonly property bool shown: requested || closeDelay.running || morphingOut
   visible: panelName !== "" || shown
 
-  anchors {
-    top: true
-    bottom: true
-    left: true
-    right: true
-  }
-  exclusionMode: ExclusionMode.Ignore
-  exclusiveZone: 0
-  aboveWindows: true
-  focusable: true
-
-  mask: !root.shown || root.morphingOut || root.morphingIn || root.morphOwning ? emptyMask : !root.dragActive && (root.popupOpen || root.typingActive) ? fullMask : cardMask
+  readonly property Region hostMask: !root.shown || root.morphingOut || root.morphingIn || root.morphOwning ? emptyMask : !root.dragActive && (root.popupOpen || root.typingActive) ? fullMask : cardMask
 
   Region {
     id: emptyMask
@@ -774,8 +772,8 @@ PanelWindow {
     height: root.height
   }
 
-  WlrLayershell.layer: !shown || surfaceUnmapped ? WlrLayer.Top : morphingOut ? WlrLayer.Overlay : (morphingIn || morphOwning) && !topDocked ? WlrLayer.Top : exclusiveFocus || topDocked ? WlrLayer.Overlay : WlrLayer.Top
-  WlrLayershell.keyboardFocus: !root.shown ? WlrKeyboardFocus.None : (root.exclusiveFocus || root.exclusiveKeyboard) && (root.ownerFocused || root.forceKeyboard) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+  readonly property int hostLayer: !shown || surfaceUnmapped ? WlrLayer.Top : morphingOut ? WlrLayer.Overlay : (morphingIn || morphOwning) && !topDocked ? WlrLayer.Top : exclusiveFocus || topDocked ? WlrLayer.Overlay : WlrLayer.Top
+  readonly property int hostKeyboardFocus: !root.shown ? WlrKeyboardFocus.None : (root.exclusiveFocus || root.exclusiveKeyboard) && (root.ownerFocused || root.forceKeyboard) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
 
   readonly property int shadowPad: Theme.shadowPad
   readonly property int contentPad: Math.round(14 * Theme.scale)
@@ -805,12 +803,17 @@ PanelWindow {
   onGrowTargetChanged: root.syncGrow()
 
   function syncGrow() {
+    growAnim.stop()
     if (root.growAnimates) {
+      const opening = root.growTarget === 1 && root.growT === 0
+      const lead = opening ? root.growLeadMs / root.growDuration : 0
+      if (opening) {
+        root.growT = lead
+      }
       growAnim.to = root.growTarget
-      growAnim.duration = root.growDuration
+      growAnim.duration = Math.round(root.growDuration * (1 - lead))
       growAnim.restart()
     } else {
-      growAnim.stop()
       root.growT = root.growTarget
     }
   }
@@ -1022,6 +1025,16 @@ PanelWindow {
   }
 
   Connections {
+    target: root.host
+
+    function onVisibleChanged() {
+      if (root.host.visible) {
+        root.surfaceUnmapped = true
+      }
+    }
+  }
+
+  Connections {
     target: keyCatcher.Window.window
     enabled: root.surfaceUnmapped
 
@@ -1142,7 +1155,7 @@ PanelWindow {
   Timer {
     id: geometrySettleTimer
 
-    interval: 40
+    interval: 16
     running: false
     onTriggered: {
       root.geometrySettled = true
@@ -1177,6 +1190,9 @@ PanelWindow {
   }
 
   onGeometrySettledChanged: {
+    if (root.geometrySettled) {
+      root.settledSize = Qt.size(root.cardWidth, root.cardHeight)
+    }
     root.tryUnlockSlide()
     root.tryStartMorphIn()
   }

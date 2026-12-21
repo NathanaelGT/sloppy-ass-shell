@@ -1,7 +1,20 @@
 pragma Singleton
+import QtQuick
 import Quickshell
 
 Singleton {
+  id: root
+
+  property var procMetaCache: ({})
+
+  Connections {
+    target: DesktopEntries.applications
+
+    function onValuesChanged() {
+      root.procMetaCache = {}
+    }
+  }
+
   function describe(cls) {
     if (!cls) {
       return null

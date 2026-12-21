@@ -3078,6 +3078,13 @@ ShellRoot {
     }
   }
 
+  Variants {
+    model: Quickshell.screens
+    delegate: Component {
+      PanelHost {}
+    }
+  }
+
   PanelGate {
     id: dashboardGate
 
@@ -3224,7 +3231,16 @@ ShellRoot {
   Variants {
     model: Quickshell.screens
     delegate: Component {
-      PolkitPrompt {}
+      PanelHost {
+        id: polkitHost
+
+        shared: false
+
+        PolkitPrompt {
+          modelData: polkitHost.modelData
+          host: polkitHost
+        }
+      }
     }
   }
 

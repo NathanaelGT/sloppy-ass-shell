@@ -249,6 +249,7 @@ PanelBase {
     shown: root.rowKeys.length === 0
     icon: "devices"
     text: "No devices connected"
+    animateHeight: root.geometrySettled
   }
 
   Column {

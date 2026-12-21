@@ -52,7 +52,6 @@ PanelBase {
   property var procGpu: ({})
   property var procPrev: ({})
   property var procExpanded: ({})
-  property var procMetaCache: ({})
   property var procGames: ({})
   property var procGroupPids: ({})
   property double procTs: 0
@@ -130,8 +129,26 @@ PanelBase {
     }
   }
 
+  function fillProcModel() {
+    const end = Math.min(procModel.count + root.procFillStep, root.procFill.length)
+    if (procModel.count === end) {
+      root.procFill = null
+      root.syncProcModel()
+      return
+    }
+    for (let i = procModel.count; i < end; i++) {
+      procModel.append(rowToModel(root.procFill[i]))
+    }
+  }
+
   function syncProcModel() {
     const target = root.procTarget
+    if (root.cardMoving && procModel.count === 0 && target.length > 0) {
+      root.procFill = target
+    }
+    if (root.procFill !== null) {
+      return
+    }
     const order = []
     for (let i = 0; i < procModel.count; i++) {
       const it = procModel.get(i)
@@ -177,8 +194,9 @@ PanelBase {
 
   function syncBodyHeight() {
     bodyAnim.stop()
-    if (procBody.bodyHeight <= 0 || root.procRaw.length === 0) {
+    if (!root.procFilled || procBody.bodyHeight <= 0 || root.procRaw.length === 0) {
       procBody.bodyHeight = procBody.targetHeight
+      root.procFilled = procModel.count > 0 || root.procFill !== null
       return
     }
     bodyAnim.to = procBody.targetHeight
@@ -186,7 +204,11 @@ PanelBase {
   }
 
   readonly property int animMs: 500
+  property bool procFilled: false
   property bool primed: false
+  property var procFill: null
+  readonly property int procFillStep: 6
+  readonly property bool cardMoving: root.morphActive || root.morphingIn
   property int procGen: 0
   readonly property int memSpeed: {
     if (root.spdTck <= 0) {
@@ -511,6 +533,7 @@ PanelBase {
   function resetState() {
     root.procGen++
     root.primed = false
+    root.procFill = null
     root.memPage = 0
     root.refresh()
     root.procPrev = ({})
@@ -730,8 +753,8 @@ PanelBase {
   }
 
   function procMeta(comm) {
-    if (root.procMetaCache[comm] !== undefined) {
-      return root.procMetaCache[comm]
+    if (AppIcons.procMetaCache[comm] !== undefined) {
+      return AppIcons.procMetaCache[comm]
     }
     const key = procNormal(comm)
     const d = AppIcons.describe(key)
@@ -762,7 +785,7 @@ PanelBase {
       letter: key.length > 0 ? key.charAt(0).toUpperCase() : "?",
       accent: root.procAvatarPalette[hash % root.procAvatarPalette.length]
     }
-    root.procMetaCache[comm] = meta
+    AppIcons.procMetaCache[comm] = meta
     return meta
   }
 
@@ -1660,7 +1683,7 @@ PanelBase {
   ContextMenu {
     id: procMenu
 
-    parent: root.contentItem
+    parent: root
     z: 101
   }
 
@@ -1712,6 +1735,11 @@ PanelBase {
     id: procModel
 
     dynamicRoles: true
+  }
+
+  FrameAnimation {
+    running: root.procFill !== null
+    onTriggered: root.fillProcModel()
   }
 
   Timer {
@@ -2389,8 +2417,8 @@ PanelBase {
           id: procBody
 
           readonly property real emptyHeight: Math.round(76 * Theme.scale) + Theme.gap
-          readonly property bool empty: root.procRaw.length !== 0 && procModel.count === 0
-          readonly property real targetHeight: empty ? emptyHeight : procList.contentHeight
+          readonly property bool empty: root.procRaw.length !== 0 && root.procTarget.length === 0
+          readonly property real targetHeight: empty ? emptyHeight : root.procFill !== null ? root.procFill.length * (procStripes.rowH + procList.spacing) - procList.spacing : procList.contentHeight
           property real bodyHeight: 0
 
           width: parent.width

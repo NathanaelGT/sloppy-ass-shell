@@ -141,6 +141,11 @@ Rectangle {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+    onPressed: e => {
+      if (e.button === Qt.LeftButton && root.panelKey.length > 0) {
+        Panels.prewarm(root.panelKey)
+      }
+    }
     onClicked: e => e.button === Qt.LeftButton ? root.clicked() : e.button === Qt.RightButton ? root.rightClicked() : root.middleClicked()
     onWheel: e => root.wheeled(e.angleDelta.y)
   }

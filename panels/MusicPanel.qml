@@ -290,61 +290,55 @@ PanelBase {
         queueModel.remove(i)
       }
     }
-    const at = {}
+    const order = []
     for (let i = 0; i < queueModel.count; i++) {
-      at[queueModel.get(i).qid] = i
+      order.push(queueModel.get(i).qid)
     }
-    for (let j = 0; j < items.length; j++) {
+    const known = new Set(order)
+    let j = 0
+    while (j < items.length) {
       const q = items[j]
-      const i = at[q.id]
-      if (i === undefined) {
-        queueModel.insert(j, {
-          qid: q.id,
-          pos: q.pos,
-          file: q.file,
-          title: q.title,
-          artist: q.artist,
-          duration: q.duration
-        })
-        for (const k in at) {
-          if (at[k] >= j) {
-            at[k] += 1
-          }
+      if (!known.has(q.id)) {
+        let end = j + 1
+        while (end < items.length && !known.has(items[end].id)) {
+          end += 1
         }
-        at[q.id] = j
-      } else {
-        if (i !== j) {
-          queueModel.move(i, j, 1)
-          for (const k in at) {
-            const p = at[k]
-            if (p === i) {
-              continue
-            }
-            if (i < j && p > i && p <= j) {
-              at[k] = p - 1
-            } else if (i > j && p < i && p >= j) {
-              at[k] = p + 1
-            }
-          }
-          at[q.id] = j
-        }
-        const row = queueModel.get(j)
-        if (row.pos !== q.pos) {
-          queueModel.setProperty(j, "pos", q.pos)
-        }
-        if (row.file !== q.file) {
-          queueModel.setProperty(j, "file", q.file)
-        }
-        if (row.title !== q.title) {
-          queueModel.setProperty(j, "title", q.title)
-        }
-        if (row.artist !== q.artist) {
-          queueModel.setProperty(j, "artist", q.artist)
-        }
-        if (row.duration !== q.duration) {
-          queueModel.setProperty(j, "duration", q.duration)
-        }
+        const added = items.slice(j, end)
+        queueModel.insert(j, added.map(a => ({
+              qid: a.id,
+              pos: a.pos,
+              file: a.file,
+              title: a.title,
+              artist: a.artist,
+              duration: a.duration
+            })))
+        order.splice(j, 0, ...added.map(a => a.id))
+        j = end
+        continue
       }
+      if (order[j] !== q.id) {
+        const i = order.indexOf(q.id, j + 1)
+        queueModel.move(i, j, 1)
+        order.splice(i, 1)
+        order.splice(j, 0, q.id)
+      }
+      const row = queueModel.get(j)
+      if (row.pos !== q.pos) {
+        queueModel.setProperty(j, "pos", q.pos)
+      }
+      if (row.file !== q.file) {
+        queueModel.setProperty(j, "file", q.file)
+      }
+      if (row.title !== q.title) {
+        queueModel.setProperty(j, "title", q.title)
+      }
+      if (row.artist !== q.artist) {
+        queueModel.setProperty(j, "artist", q.artist)
+      }
+      if (row.duration !== q.duration) {
+        queueModel.setProperty(j, "duration", q.duration)
+      }
+      j += 1
     }
   }
 
@@ -2472,7 +2466,7 @@ PanelBase {
         }
         model: queueModel
         spacing: 0
-        cacheBuffer: s(200)
+        cacheBuffer: s(48)
         boundsBehavior: Flickable.StopAtBounds
         move: Transition {
           enabled: !queueDragger.suppressMove && !root.bulkQueueSync

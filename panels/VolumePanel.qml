@@ -1533,6 +1533,7 @@ PanelBase {
         opacity: !root.hasVisibleAppCards() ? 1 : 0
 
         Behavior on height {
+          enabled: root.geometrySettled
           NumberAnimation {
             duration: 220
             easing.type: Easing.OutCubic
