@@ -2486,7 +2486,7 @@ PanelBase {
 
   function openActionOverlay() {
     const entry = root.selectedEntry()
-    if (!entry || root.bookmarkOpen || ExplorerArchive.contains(root.currentPath) || root.opensAsDir(entry)) {
+    if (!entry || root.bookmarkOpen || ExplorerArchive.contains(root.currentPath) || (!entry.isDir && root.opensAsDir(entry))) {
       return false
     }
     root.actionOpen = true
