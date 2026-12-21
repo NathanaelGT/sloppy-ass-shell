@@ -32,8 +32,12 @@ Singleton {
   readonly property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
 
   function refreshDefaults() {
-    deferredSink = Pipewire.preferredDefaultAudioSink ? Pipewire.preferredDefaultAudioSink : Pipewire.defaultAudioSink
-    deferredSource = Pipewire.preferredDefaultAudioSource ? Pipewire.preferredDefaultAudioSource : Pipewire.defaultAudioSource
+    deferredSink = Pipewire.defaultAudioSink ? Pipewire.defaultAudioSink : Pipewire.preferredDefaultAudioSink
+    deferredSource = Pipewire.defaultAudioSource ? Pipewire.defaultAudioSource : Pipewire.preferredDefaultAudioSource
+  }
+
+  function confirmDefaults() {
+    confirmTimer.restart()
   }
 
   function setVolume(v) {
@@ -310,6 +314,14 @@ Singleton {
     onTriggered: root.refreshDefaults()
   }
 
+  Timer {
+    id: confirmTimer
+
+    interval: 300
+    repeat: false
+    onTriggered: root.refreshDefaults()
+  }
+
   Connections {
     target: Pipewire
 
@@ -322,11 +334,11 @@ Singleton {
     }
 
     function onDefaultConfiguredAudioSinkChanged() {
-      defaultTimer.restart()
+      root.confirmDefaults()
     }
 
     function onDefaultConfiguredAudioSourceChanged() {
-      defaultTimer.restart()
+      root.confirmDefaults()
     }
 
     function onReadyChanged() {

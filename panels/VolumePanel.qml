@@ -231,6 +231,7 @@ PanelBase {
     } else {
       Audio.deferredSource = node
     }
+    Audio.confirmDefaults()
     if (Priority.promote(kind, node.name)) {
       Audio.applyPriority()
     }
