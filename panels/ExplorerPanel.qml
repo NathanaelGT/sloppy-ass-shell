@@ -941,14 +941,14 @@ PanelBase {
     Panels.close()
   }
 
-  function shortPath() {
-    if (root.homeRoot.length > 0 && root.currentPath === root.homeRoot) {
+  function shortPath(path) {
+    if (root.homeRoot.length > 0 && path === root.homeRoot) {
       return "~"
     }
-    if (root.homeRoot.length > 0 && root.currentPath.indexOf(root.homeRoot + "/") === 0) {
-      return "~" + root.currentPath.slice(root.homeRoot.length)
+    if (root.homeRoot.length > 0 && path.indexOf(root.homeRoot + "/") === 0) {
+      return "~" + path.slice(root.homeRoot.length)
     }
-    return root.currentPath
+    return path
   }
 
   function selectedEntry() {
@@ -4117,7 +4117,7 @@ PanelBase {
       anchors.rightMargin: Theme.gap
       anchors.topMargin: root.contentPad
       height: Math.round(20 * Theme.scale)
-      text: root.shortPath()
+      text: root.shortPath(root.currentPath)
       color: Theme.subtext
       font.family: Theme.fontFamily
       font.pixelSize: Theme.fontSize
@@ -4380,7 +4380,7 @@ PanelBase {
 
             Text {
               width: parent.width
-              text: root.previewTarget
+              text: root.shortPath(root.previewTarget)
               color: Theme.overlay
               font.family: Theme.fontFamily
               font.pixelSize: Theme.fontSizeSmall
@@ -5138,7 +5138,7 @@ PanelBase {
           const slotPath = paths[i] || ""
           out.push({
             key: "F" + (i + 1),
-            text: slotPath.length > 0 ? slotPath : "Empty",
+            text: slotPath.length > 0 ? root.shortPath(slotPath) : "Empty",
             muted: slotPath.length === 0
           })
         }
@@ -5151,7 +5151,7 @@ PanelBase {
       visible: root.actionOpen
       kicker: root.phoneMenu ? "Send to phone" : "Path actions"
       title: root.baseName(root.actionTarget())
-      subtitle: root.parentOf(root.actionTarget())
+      subtitle: root.shortPath(root.parentOf(root.actionTarget()))
       headerIcon: MaterialIcons.url(root.baseName(root.actionTarget()), root.actionIsDir())
       hint: root.phoneMenu ? "F-key or Enter send · j/k move · Esc close" : "j/k move · Enter run · Esc close"
       maxWidth: Math.round(480 * Theme.scale)
@@ -5192,7 +5192,7 @@ PanelBase {
       }
       entries: root.zoxideResults.map((path, index) => ({
             key: "F" + (index + 1),
-            text: path
+            text: root.shortPath(path)
           }))
     }
 
@@ -5315,7 +5315,7 @@ PanelBase {
       if (entry.linkTarget.length === 0) {
         return " →"
       }
-      return " <font color=\"" + Theme.overlay + "\">→ " + column.escapeHtml(entry.linkTarget) + "</font>"
+      return " <font color=\"" + Theme.overlay + "\">→ " + column.escapeHtml(root.shortPath(entry.linkTarget)) + "</font>"
     }
 
     function lineText(entry) {
