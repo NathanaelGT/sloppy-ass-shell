@@ -285,7 +285,21 @@ Normal-mode keys; while it is open every key is consumed. State lives in
 `~/.local/state/quickshell/explorer.json` (`{"slots":[...]}`), written on
 change; delete the file to reseed F1 with `~/dev` on the next start.
 
-Path actions: Enter on any row (file or directory) opens a modal overlay
+Zoxide jump: `z` opens a modal overlay whose input lists the top four
+`zoxide query` matches live (empty input lists the top directories; the
+current directory is excluded). `test explorerZoxide <query>` opens it if
+needed and sets the text through the input (false while another overlay or the
+search prompt is open), `test explorerZoxideMove <±1>` mirrors ↑/↓,
+`test explorerZoxideAccept` mirrors Enter (deferred until a running query
+ends), `test explorerZoxidePick <index>` mirrors F<index+1> and
+`test explorerZoxideClose` mirrors Esc. A pick also runs `zoxide add <path>`,
+which raises that path in the user's real database: pick a throwaway directory
+added with `zoxide add`, then `zoxide remove` it. `explorerState` adds
+`zoxideOpen`, `zoxideQuery`, `zoxideResults`, `zoxideSelection`,
+`zoxideStatus` (shown when there are no results) and `zoxideBusy`.
+
+Path actions: Enter on any row (file or directory, except an archive or
+anything inside one) opens a modal overlay
 listing the seven actions with their letters and the selection on the first;
 `j`/`k` move it, Enter runs the selected action, Esc closes only the overlay,
 and a letter runs that action at once. While it is open every key is

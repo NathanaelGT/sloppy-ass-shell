@@ -1335,6 +1335,26 @@ ShellRoot {
       return root.explorerCall(panel => panel.testPhoneSend(index)) === true
     }
 
+    function explorerZoxide(query: string): bool {
+      return root.explorerCall(panel => panel.testZoxide(query)) === true
+    }
+
+    function explorerZoxideMove(delta: int): bool {
+      return root.explorerCall(panel => panel.testZoxideMove(delta)) === true
+    }
+
+    function explorerZoxideAccept(): bool {
+      return root.explorerCall(panel => panel.testZoxideAccept()) === true
+    }
+
+    function explorerZoxidePick(index: int): bool {
+      return root.explorerCall(panel => panel.testZoxidePick(index)) === true
+    }
+
+    function explorerZoxideClose(): bool {
+      return root.explorerCall(panel => panel.testZoxideClose()) === true
+    }
+
     function musicState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"

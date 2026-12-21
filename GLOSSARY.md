@@ -347,6 +347,12 @@ One of the Explorer's twelve numbered quick-jump directories, reached with
 F1–F12. Only directories can be Bookmarks. Survives restarts.
 _Avoid_: pin, pinned path (Pinned is the music collection), favorite
 
+**Zoxide jump**:
+Going straight to a directory by typing part of its path in the Explorer,
+reached with `z`. Shares its ranking with the shell's `z`; browsing never
+changes that ranking, only a jump does.
+_Avoid_: search (that is `/`, within one column), fuzzy find
+
 **Linemode**:
 The single extra per-row field the Explorer's current column shows: size,
 modified time, permissions, owner, or none. Independent of the sort order.

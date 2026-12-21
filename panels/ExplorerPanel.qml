@@ -19,7 +19,7 @@ PanelBase {
   exclusiveFocus: true
   forceKeyboard: root.open
   typingActive: root.searchOpen
-  popupOpen: root.bookmarkOpen || root.actionOpen
+  popupOpen: root.bookmarkOpen || root.actionOpen || root.zoxideOpen
   captureEscape: root.previewKeys
   cancelItem: tableFilterInput.activeFocus ? tableFilterBox : null
   onCancelRequested: {
@@ -173,6 +173,13 @@ PanelBase {
   property bool actionOpen: false
   property int actionSelection: 0
   property bool phoneMenu: false
+  readonly property int zoxideLimit: 4
+  property bool zoxideOpen: false
+  property string zoxideDraft: ""
+  property var zoxideResults: []
+  property int zoxideSelection: 0
+  property string zoxideStatus: ""
+  property bool zoxideAcceptPending: false
   readonly property var sortKeys: ({
       n: "name",
       m: "mtime",
@@ -993,6 +1000,7 @@ PanelBase {
     root.actionOpen = false
     root.actionSelection = 0
     root.phoneMenu = false
+    root.closeZoxideOverlay()
     root.flashText = ""
     root.countCache = ({})
     root.probeCache = ({})
@@ -2413,7 +2421,7 @@ PanelBase {
   }
 
   function openBookmarkOverlay() {
-    if (root.actionOpen) {
+    if (root.actionOpen || root.zoxideOpen) {
       return false
     }
     root.bookmarkOpen = true
@@ -2486,7 +2494,7 @@ PanelBase {
 
   function openActionOverlay() {
     const entry = root.selectedEntry()
-    if (!entry || root.bookmarkOpen || ExplorerArchive.contains(root.currentPath) || (!entry.isDir && root.opensAsDir(entry))) {
+    if (!entry || root.bookmarkOpen || root.zoxideOpen || ExplorerArchive.contains(root.currentPath) || (!entry.isDir && root.opensAsDir(entry))) {
       return false
     }
     root.actionOpen = true
@@ -2609,6 +2617,114 @@ PanelBase {
       root.closeActionOverlay()
     } else if (text.length === 1 && root.actionFor(text)) {
       root.runAction(text)
+    }
+    return true
+  }
+
+  function openZoxideOverlay() {
+    if (root.zoxideOpen || root.bookmarkOpen || root.actionOpen || root.searchOpen) {
+      return false
+    }
+    root.zoxideDraft = ""
+    root.zoxideResults = []
+    root.zoxideSelection = 0
+    root.zoxideStatus = ""
+    root.zoxideAcceptPending = false
+    zoxideCard.inputText = ""
+    root.zoxideOpen = true
+    root.queryZoxide()
+    Qt.callLater(() => zoxideCard.focusInput())
+    return true
+  }
+
+  function closeZoxideOverlay() {
+    if (!root.zoxideOpen) {
+      return false
+    }
+    root.zoxideOpen = false
+    root.focusKeyCatcher()
+    root.disarmExitClose()
+    return true
+  }
+
+  function setZoxideDraft(text) {
+    if (!root.zoxideOpen) {
+      return
+    }
+    root.zoxideDraft = text
+    root.zoxideAcceptPending = false
+    root.queryZoxide()
+  }
+
+  function queryZoxide() {
+    if (zoxideProc.running) {
+      return
+    }
+    const words = root.zoxideDraft.split(/\s+/).filter(word => word.length > 0)
+    zoxideProc.job = root.zoxideDraft
+    zoxideProc.command = ["zoxide", "query", "--list", "--exclude", root.currentPath, "--"].concat(words)
+    zoxideProc.exitCode = -1
+    zoxideProc.running = true
+  }
+
+  function finishZoxideQuery(code, text) {
+    if (!root.zoxideOpen) {
+      return
+    }
+    if (zoxideProc.job !== root.zoxideDraft) {
+      root.queryZoxide()
+      return
+    }
+    root.zoxideResults = code === 0 ? text.split("\n").filter(path => path.length > 0).slice(0, root.zoxideLimit) : []
+    root.zoxideSelection = 0
+    root.zoxideStatus = code === 0 ? "No matches" : "zoxide could not run"
+    if (root.zoxideAcceptPending) {
+      root.zoxideAcceptPending = false
+      root.pickZoxide(0)
+    }
+  }
+
+  function moveZoxideSelection(delta) {
+    const next = Math.max(0, Math.min(root.zoxideResults.length - 1, root.zoxideSelection + delta))
+    if (!root.zoxideOpen || next === root.zoxideSelection) {
+      return false
+    }
+    root.zoxideSelection = next
+    return true
+  }
+
+  function pickZoxide(index) {
+    const path = root.zoxideResults[index]
+    if (!root.zoxideOpen || !path) {
+      return false
+    }
+    root.closeZoxideOverlay()
+    Quickshell.execDetached(["zoxide", "add", "--", path])
+    root.navigateTo(path, "")
+    return true
+  }
+
+  function acceptZoxide() {
+    if (root.zoxideOpen && zoxideProc.running) {
+      root.zoxideAcceptPending = true
+      return true
+    }
+    return root.pickZoxide(root.zoxideSelection)
+  }
+
+  function handleZoxideKey(key) {
+    if (key === Qt.Key_Escape) {
+      root.closeZoxideOverlay()
+    } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      root.acceptZoxide()
+    } else if (key === Qt.Key_Down) {
+      root.moveZoxideSelection(1)
+    } else if (key === Qt.Key_Up) {
+      root.moveZoxideSelection(-1)
+    } else if (key >= Qt.Key_F1 && key <= Qt.Key_F12) {
+      root.pickZoxide(key - Qt.Key_F1)
+    } else {
+      return false
     }
     return true
   }
@@ -3217,6 +3333,10 @@ PanelBase {
     if (root.bookmarkOpen) {
       return root.handleBookmarkKey(text, key)
     }
+    if (root.zoxideOpen) {
+      root.handleZoxideKey(key)
+      return true
+    }
     if (root.motionPending && text !== "g") {
       root.clearMotion()
     }
@@ -3267,6 +3387,8 @@ PanelBase {
       root.openBookmarkOverlay()
     } else if (text === "/") {
       root.beginSearch()
+    } else if (text === "z") {
+      root.openZoxideOverlay()
     } else if (text === ",") {
       root.pendingPrefix = "sort"
     } else if (text === "m") {
@@ -3342,6 +3464,12 @@ PanelBase {
             reachable: phone.reachable,
             route: phone.route
           })),
+      zoxideOpen: root.zoxideOpen,
+      zoxideQuery: root.zoxideDraft,
+      zoxideResults: root.zoxideResults,
+      zoxideSelection: root.zoxideSelection,
+      zoxideStatus: root.zoxideStatus,
+      zoxideBusy: zoxideProc.running,
       flash: root.flashText,
       searchOpen: root.searchOpen,
       searchQuery: root.searchQuery,
@@ -3587,6 +3715,30 @@ PanelBase {
 
   function testPhoneSend(index) {
     return root.sendToPhone(index)
+  }
+
+  function testZoxide(query) {
+    if (!root.zoxideOpen && !root.openZoxideOverlay()) {
+      return false
+    }
+    zoxideCard.inputText = query
+    return true
+  }
+
+  function testZoxideMove(delta) {
+    return root.moveZoxideSelection(delta)
+  }
+
+  function testZoxideAccept() {
+    return root.acceptZoxide()
+  }
+
+  function testZoxidePick(index) {
+    return root.pickZoxide(index)
+  }
+
+  function testZoxideClose() {
+    return root.closeZoxideOverlay()
   }
 
   function testKey(text) {
@@ -3923,6 +4075,31 @@ PanelBase {
       waitForEnd: true
     }
     onExited: code => root.finishBookmarkJump(code)
+  }
+
+  Process {
+    id: zoxideProc
+
+    property string job: ""
+    property int exitCode: -1
+
+    running: false
+    stdout: StdioCollector {
+      id: zoxideOut
+
+      waitForEnd: true
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+    }
+    onExited: code => {
+      zoxideProc.exitCode = code
+    }
+    onRunningChanged: {
+      if (!zoxideProc.running) {
+        root.finishZoxideQuery(zoxideProc.exitCode, zoxideOut.text)
+      }
+    }
   }
 
   overlayData: Item {
@@ -4990,6 +5167,32 @@ PanelBase {
             key: action.letter,
             icon: action.icon,
             text: action.label
+          }))
+    }
+
+    ModalListCard {
+      id: zoxideCard
+
+      anchors.fill: parent
+      visible: root.zoxideOpen
+      title: "Jump to directory"
+      hint: "↑/↓ move · Enter or F-key go · Esc close"
+      maxWidth: Math.round(560 * Theme.scale)
+      keyWidth: Math.round(28 * Theme.scale)
+      rowHeight: root.rowHeight
+      selection: root.zoxideSelection
+      textElide: Text.ElideMiddle
+      inputEnabled: true
+      inputPlaceholder: "Type part of a path"
+      emptyText: root.zoxideStatus
+      minRows: root.zoxideLimit
+      onInputEdited: text => root.setZoxideDraft(text)
+      onInputKeyPressed: event => {
+        event.accepted = root.handleZoxideKey(event.key)
+      }
+      entries: root.zoxideResults.map((path, index) => ({
+            key: "F" + (index + 1),
+            text: path
           }))
     }
 
