@@ -3322,6 +3322,10 @@ PanelBase {
     root.searchOriginY = 0
   }
 
+  function runsOnce(key) {
+    return key === Qt.Key_Return || key === Qt.Key_Enter || (key >= Qt.Key_F1 && key <= Qt.Key_F12)
+  }
+
   function handleKey(text, ctrl, key) {
     if (root.dragActive) {
       root.endDrag()
@@ -3846,6 +3850,10 @@ PanelBase {
   }
 
   onKeyPressed: event => {
+    if (event.isAutoRepeat && root.runsOnce(event.key)) {
+      event.accepted = true
+      return
+    }
     const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
     if (root.handleKey(event.text, ctrl, event.key)) {
       event.accepted = true
