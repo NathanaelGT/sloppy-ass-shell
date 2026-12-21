@@ -396,9 +396,16 @@ announces first), `bannerDismissAll` mirrors middle-click.
 `~/.local/state/quickshell/notifications.db` and poll the result — use for
 retention, soft-delete and lastSeen assertions, never for writes (the mirror
 would desync). `test notifScrollState [screen]` dumps the notification list's
-scroll state (contentY, contentHeight, viewportHeight, count, maxScroll,
-thumbY, thumbHeight, dragIndex, topIndex, firstCardY, lastEnd) — read-only,
-the scroll-position seam for thumb/wheel assertions. History row delete and
+scroll state (position, contentLength, heightMismatches, contentY,
+contentHeight, viewportHeight, count, maxScroll, thumbY, thumbHeight,
+dragIndex, topIndex, firstCardY, lastEnd) — read-only, the scroll-position
+seam for thumb/wheel assertions. Assert on `position`/`contentLength`:
+`contentY`/`contentHeight` are the ListView's own estimates. Card heights are
+computed in `panels/NotificationCardMetrics.qml`; at rest `heightMismatches`
+must be 0, anything else means the card layout changed without it.
+`test notifScrollTo <position> <screen>` moves the list to a `position` in px
+without the cursor, clamped to the list (0 is the top, 999999 the end; reaching
+the end loads older history); false when the panel is closed. History row delete and
 panel action buttons have no driver seam (clicks are real); the countdown
 only advances while not idle, so idle pause is asserted via `remaining`
 freezing in `notifState`/`bannerState`, not wall-clock.

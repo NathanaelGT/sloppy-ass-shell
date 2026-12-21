@@ -88,8 +88,24 @@ PanelBase {
   }
 
   property bool modelFrozen: false
+  property bool thawPending: false
   property var frozenItems: []
-  readonly property var displayItems: root.modelFrozen ? root.frozenItems : root.items
+  readonly property var sourceItems: root.modelFrozen ? root.frozenItems : root.items
+  property var displayItems: []
+  property var cardHeights: []
+  property bool metricsReady: false
+  property bool applyingItems: false
+
+  function applyItems() {
+    if (!root.metricsReady) {
+      return
+    }
+    root.cardHeights = cardMetrics.cardHeights(root.sourceItems, root.contentInnerWidth)
+    root.applyingItems = true
+    root.displayItems = root.sourceItems
+    root.restoreScrollAnchor()
+    root.applyingItems = false
+  }
 
   function freezeModel() {
     if (root.modelFrozen) {
@@ -103,87 +119,97 @@ PanelBase {
     if (!root.modelFrozen) {
       return
     }
+    root.closingIndex = -1
+    root.thawPending = false
     root.modelFrozen = false
   }
 
-  property var rowHeights: ({})
+  function thawWhenSettled() {
+    root.thawPending = true
+    root.settleModel()
+  }
+
+  property int closingIndex: -1
+  property real closingHeight: 0
+  readonly property var scrollRowHeights: {
+    if (root.closingIndex < 0) {
+      return root.cardHeights
+    }
+    const out = root.cardHeights.slice()
+    out[root.closingIndex] = root.closingHeight
+    return out
+  }
+  readonly property bool scrollBusy: notifScroll.animating || notifScroll.dragActive
 
   property string scrollAnchorKey: ""
   property int scrollAnchorIndex: -1
-  property bool scrollAnchorAtEnd: false
-  property real lastPinMs: 0
+  property string scrollAnchorLead: ""
+  property real scrollAnchorInset: 0
+  property real scrollAnchorHeight: 0
+
+  function leadKey(stack) {
+    const lead = stack.members[0]
+    return [lead.ts, lead.appName, lead.summary, lead.body].join("\u001f")
+  }
 
   function captureScrollAnchor() {
-    if (!notificationList.visible || notificationList.count === 0) {
+    if (root.applyingItems || !notificationList.visible || notificationList.count === 0) {
       return
     }
-    let idx = -1
-    for (let y = 1; y < 48 && idx < 0; y += 4) {
-      idx = notificationList.indexAt(0, notificationList.contentY + y)
-    }
-    if (idx < 0 || idx >= root.displayItems.length) {
+    const position = notifScroll.position()
+    const index = notifScroll.rowAt(position)
+    if (index >= root.displayItems.length) {
       return
     }
-    root.scrollAnchorKey = root.displayItems[idx].key
-    root.scrollAnchorIndex = idx
-    const last = notificationList.itemAtIndex(notificationList.count - 1)
-    root.scrollAnchorAtEnd = last !== null && last !== undefined && last.y + last.height <= notificationList.contentY + notificationList.height + 0.5
+    root.scrollAnchorKey = root.displayItems[index].key
+    root.scrollAnchorLead = root.leadKey(root.displayItems[index])
+    root.scrollAnchorIndex = index
+    root.scrollAnchorInset = position - notifScroll.rowOffsets[index]
+    root.scrollAnchorHeight = root.cardHeights[index]
   }
 
   function restoreScrollAnchor() {
-    if (root.displayItems.length === 0) {
+    if (root.displayItems.length === 0 || root.scrollAnchorIndex < 0) {
       return
     }
-    if (notifScroll.animRunning() || notifScroll.dragActive) {
-      restoreRetry.restart()
-      return
+    let target = root.displayItems.findIndex(item => item.key === root.scrollAnchorKey)
+    if (target < 0) {
+      target = root.displayItems.findIndex(item => root.leadKey(item) === root.scrollAnchorLead)
     }
-    if (root.scrollAnchorAtEnd) {
-      root.lastPinMs = Date.now()
-      notifScroll.positionTo(1)
-      return
-    }
-    if (root.scrollAnchorIndex < 0) {
-      return
-    }
-    let target = root.scrollAnchorIndex
-    for (let i = 0; i < root.displayItems.length; i++) {
-      if (root.displayItems[i].key === root.scrollAnchorKey) {
-        target = i
-        break
-      }
+    let inset = root.scrollAnchorInset
+    if (target < 0) {
+      target = Math.min(root.scrollAnchorIndex, root.displayItems.length - 1)
+      inset = 0
+    } else if (inset > 0 && root.leadKey(root.displayItems[target]) !== root.scrollAnchorLead) {
+      inset = Math.max(0, inset + root.cardHeights[target] - root.scrollAnchorHeight)
     }
     notifScroll.beginDrag()
-    notificationList.positionViewAtIndex(Math.min(target, root.displayItems.length - 1), ListView.Beginning)
+    notifScroll.moveTo(Math.min(notifScroll.maxScroll, notifScroll.rowOffsets[target] + inset))
   }
 
   function checkEnd() {
-    if (!NotifStore.ready || NotifStore.exhausted || NotifStore.loadingMore || root.closingCount > 0 || root.clearing) {
+    if (!NotifStore.ready || NotifStore.exhausted || NotifStore.loadingMore || root.closingCount > 0 || root.clearing || notifScroll.dragActive) {
       return
     }
-    const last = notificationList.itemAtIndex(notificationList.count - 1)
-    if (last && last.y + last.height <= notificationList.contentY + notificationList.height + 0.5) {
+    if (notifScroll.maxScroll > 0 && notifScroll.position() >= notifScroll.maxScroll - 0.5) {
       NotifStore.loadMore()
     }
   }
 
-  function rememberRowHeight(key, height) {
-    if (!key || !(height > 0) || root.rowHeights[key] === height) {
+  function settleModel() {
+    if (root.scrollBusy || root.clearing || (root.closingCount > 0 && !root.thawPending)) {
       return
     }
-    const next = Object.assign({}, root.rowHeights)
-    next[key] = height
-    root.rowHeights = next
+    root.thawModel()
+    root.checkEnd()
   }
 
-  readonly property var topCardHeights: {
-    const out = []
-    for (let i = 0; i < root.budgetCount; i++) {
-      const item = root.displayItems[i]
-      const cached = item ? root.rowHeights[item.key] : undefined
-      out.push(typeof cached === "number" ? cached : root.minCardHeight)
+  onScrollBusyChanged: {
+    if (root.scrollBusy) {
+      root.freezeModel()
+    } else {
+      Qt.callLater(root.settleModel)
     }
-    return out
   }
 
   readonly property real listBudget: {
@@ -193,19 +219,14 @@ PanelBase {
     if (root.displayItems.length < root.budgetCount) {
       return root.minCardHeight * root.budgetCount + Theme.gap * (root.budgetCount - 1)
     }
-    const heights = root.topCardHeights
     let sum = 0
-    for (let i = 0; i < heights.length; i++) {
-      sum += heights[i]
+    for (let i = 0; i < root.budgetCount; i++) {
+      sum += root.cardHeights[i]
     }
     return sum + Theme.gap * (root.budgetCount - 1)
   }
   readonly property real listChrome: root.contentPad + root.contentOuterPad + root.contentInset + headerCard.implicitHeight + Theme.gap
   readonly property real listHeight: Math.max(0, Math.min(root.listBudget, root.maxCardHeight - root.listChrome))
-
-  function timeLabel(ts) {
-    return Qt.formatTime(new Date(ts * 1000), "HH:mm")
-  }
 
   function gutterDebug() {
     const g = notifGutter.mapToItem(null, 0, 0)
@@ -221,6 +242,11 @@ PanelBase {
     }
   }
 
+  function testScrollTo(position) {
+    notifScroll.snap()
+    notifScroll.moveTo(Math.max(0, Math.min(notifScroll.maxScroll, position)))
+  }
+
   function testScrollState() {
     let topIndex = -1
     for (let y = 1; y < 48 && topIndex < 0; y += 4) {
@@ -228,7 +254,17 @@ PanelBase {
     }
     const first = notificationList.itemAtIndex(0)
     const last = notificationList.itemAtIndex(notificationList.count - 1)
+    let heightMismatches = 0
+    for (let i = 0; i < notificationList.count; i++) {
+      const item = notificationList.itemAtIndex(i)
+      if (item && !item.closing && item.implicitHeight !== root.cardHeights[i]) {
+        heightMismatches += 1
+      }
+    }
     return {
+      position: notifScroll.position(),
+      contentLength: notifScroll.contentLength,
+      heightMismatches: heightMismatches,
       contentY: notificationList.contentY,
       contentHeight: notificationList.contentHeight,
       viewportHeight: notificationList.height,
@@ -313,14 +349,19 @@ PanelBase {
     if (root.open) {
       NotifStore.markSeen()
       notifScroll.snap()
-      notificationList.contentY = 0
+      notifScroll.moveTo(0)
       root.scrollAnchorKey = ""
       root.scrollAnchorIndex = -1
-      root.scrollAnchorAtEnd = false
     }
   }
 
-  onDisplayItemsChanged: Qt.callLater(root.restoreScrollAnchor)
+  Component.onCompleted: {
+    root.metricsReady = true
+    root.applyItems()
+  }
+
+  onSourceItemsChanged: root.applyItems()
+  onContentInnerWidthChanged: root.applyItems()
 
   Connections {
     target: notificationList
@@ -330,10 +371,8 @@ PanelBase {
     }
 
     function onContentYChanged() {
-      if (Date.now() - root.lastPinMs > 200) {
-        root.checkEnd()
-      }
-      if (notificationList.contentY > 0) {
+      root.checkEnd()
+      if (notificationList.contentY !== 0) {
         root.captureScrollAnchor()
       } else {
         scrollAnchorTimer.restart()
@@ -346,13 +385,6 @@ PanelBase {
 
     interval: 200
     onTriggered: root.captureScrollAnchor()
-  }
-
-  Timer {
-    id: restoreRetry
-
-    interval: 120
-    onTriggered: root.restoreScrollAnchor()
   }
 
   PanelHeader {
@@ -408,7 +440,7 @@ PanelBase {
   }
 
   PlaceholderCard {
-    shown: root.displayItems.length === 0
+    shown: root.sourceItems.length === 0
     instant: Notifs.dnd
     icon: Notifs.dnd ? "bell-off" : "bell"
     text: !NotifStore.ready ? "Loading" : Notifs.dnd ? "Do not disturb" : "No notifications"
@@ -423,6 +455,10 @@ PanelBase {
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
     font.bold: true
+  }
+
+  NotificationCardMetrics {
+    id: cardMetrics
   }
 
   Item {
@@ -447,6 +483,7 @@ PanelBase {
         id: notificationRow
 
         required property var modelData
+        required property int index
 
         property bool closing: false
         property bool keepHeader: false
@@ -458,7 +495,8 @@ PanelBase {
 
         readonly property var lead: modelData.members[0]
         readonly property bool active: modelData.active
-        readonly property bool thumbVisible: lead.active ? String(lead.imageSource || "").length > 0 : lead.hasImage
+        readonly property bool thumbVisible: cardMetrics.hasThumb(lead)
+        readonly property real fullHeight: root.cardHeights[index] ?? implicitHeight
         readonly property real headerSpace: dayHeader.visible ? dayHeader.height + spacing : 0
 
         function runCloseTarget() {
@@ -512,6 +550,8 @@ PanelBase {
           closeTarget = modelData
           keepHeader = modelData.firstInDay && !modelData.lastInDay
           root.closingCount += 1
+          root.closingHeight = height
+          root.closingIndex = index
           closeAnim.start()
         }
 
@@ -562,7 +602,9 @@ PanelBase {
           }
           notificationRow.resetRow()
         }
-        onImplicitHeightChanged: root.rememberRowHeight(modelData.key, implicitHeight)
+        onHeightChanged: if (closing && root.closingIndex === index) {
+          root.closingHeight = height
+        }
 
         SequentialAnimation {
           id: rowClearAnim
@@ -631,15 +673,15 @@ PanelBase {
             script: {
               notificationRow.runCloseTarget()
               if (!root.clearing) {
-                Qt.callLater(root.thawModel)
+                Qt.callLater(root.thawWhenSettled)
               }
             }
           }
         }
 
         width: notificationList.width
-        height: closing ? (keepHeader ? Math.max(0, headerSpace + collapse * (implicitHeight - headerSpace + notificationList.spacing) - notificationList.spacing) : Math.max(0, collapse * (implicitHeight + notificationList.spacing) - notificationList.spacing)) : implicitHeight
-        spacing: Math.round(8 * Theme.scale)
+        height: closing ? (keepHeader ? Math.max(0, headerSpace + collapse * (fullHeight - headerSpace + notificationList.spacing) - notificationList.spacing) : Math.max(0, collapse * (fullHeight + notificationList.spacing) - notificationList.spacing)) : fullHeight
+        spacing: cardMetrics.blockGap
 
         SectionHeader {
           id: dayHeader
@@ -660,11 +702,11 @@ PanelBase {
           }
 
           width: parent.width
-          spacing: Math.round(8 * Theme.scale)
+          spacing: cardMetrics.blockGap
 
           Item {
             width: parent.width
-            height: Math.round(22 * Theme.scale)
+            height: cardMetrics.titleHeight
 
             Image {
               id: appIcon
@@ -747,7 +789,7 @@ PanelBase {
 
           Rectangle {
             width: parent.width
-            height: innerCol.implicitHeight + Math.round(20 * Theme.scale)
+            height: innerCol.implicitHeight + cardMetrics.cardPad * 2
             radius: Math.round(12 * Theme.scale)
             color: Theme.surface
             antialiasing: true
@@ -758,8 +800,8 @@ PanelBase {
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
-              anchors.margins: Math.round(10 * Theme.scale)
-              spacing: Math.round(6 * Theme.scale)
+              anchors.margins: cardMetrics.cardPad
+              spacing: cardMetrics.memberGap
 
               Repeater {
                 model: notificationRow.modelData.members
@@ -768,10 +810,8 @@ PanelBase {
                   required property var modelData
                   required property int index
 
-                  readonly property bool dayBreak: index > 0 && modelData.day !== notificationRow.modelData.members[index - 1].day
-
                   width: innerCol.width
-                  spacing: Math.round(6 * Theme.scale)
+                  spacing: cardMetrics.memberGap
 
                   Item {
                     width: parent.width
@@ -783,7 +823,7 @@ PanelBase {
                       visible: index === 0 && notificationRow.thumbVisible
                       anchors.left: parent.left
                       anchors.top: parent.top
-                      width: Math.round(44 * Theme.scale)
+                      width: cardMetrics.thumbSize
                       height: width
                       radius: Math.round(10 * Theme.scale)
                       color: Theme.surfaceHigh
@@ -838,7 +878,7 @@ PanelBase {
 
                       anchors.right: parent.right
                       anchors.top: parent.top
-                      text: dayBreak ? modelData.day + " · " + root.timeLabel(modelData.ts) : root.timeLabel(modelData.ts)
+                      text: cardMetrics.timeText(notificationRow.modelData.members, index)
                       color: Theme.subtext
                       font.family: Theme.fontFamily
                       font.pixelSize: Theme.fontSizeSmall
@@ -848,9 +888,9 @@ PanelBase {
                       id: blockBody
 
                       anchors.left: leadThumb.visible ? leadThumb.right : parent.left
-                      anchors.leftMargin: leadThumb.visible ? Math.round(10 * Theme.scale) : 0
+                      anchors.leftMargin: leadThumb.visible ? cardMetrics.thumbGap : 0
                       anchors.right: blockTime.left
-                      anchors.rightMargin: Math.round(6 * Theme.scale)
+                      anchors.rightMargin: cardMetrics.timeGap
                       anchors.top: parent.top
                       spacing: Math.round(2 * Theme.scale)
 
@@ -862,7 +902,7 @@ PanelBase {
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
                         wrapMode: Text.WordWrap
-                        maximumLineCount: modelData.active ? 3 : 2
+                        maximumLineCount: cardMetrics.bodyLines(modelData)
                         elide: Text.ElideRight
                       }
                     }
@@ -871,7 +911,7 @@ PanelBase {
                   Rectangle {
                     visible: index < notificationRow.modelData.members.length - 1
                     width: parent.width
-                    height: 1
+                    height: cardMetrics.separatorHeight
                     color: Theme.surfaceHigher
                   }
                 }
@@ -910,7 +950,7 @@ PanelBase {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: notificationList.contentY > 0
+        visible: notifScroll.rowPosition > 0
         color: root.contentColor
         z: 100
       }
@@ -920,6 +960,7 @@ PanelBase {
       id: notifScroll
 
       target: notificationList
+      rowHeights: root.scrollRowHeights
       anchors.fill: notificationList
     }
 

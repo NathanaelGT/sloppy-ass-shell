@@ -24,11 +24,24 @@ Item {
   property int snapRows: 2
   property real pendingRows: 0
 
-  readonly property real maxScroll: target ? Math.max(0, target.contentHeight - target.height) : 0
-  readonly property real visibleFrac: target && target.contentHeight > 0 ? Math.min(1, target.height / target.contentHeight) : 1
+  property var rowHeights: []
+  property real rowPosition: 0
+  property bool placing: false
   readonly property bool listTarget: target !== null && target.positionViewAtIndex !== undefined
+  readonly property bool rowsKnown: listTarget && rowHeights.length > 0
+  readonly property var rowOffsets: {
+    const out = [0]
+    for (let i = 0; i < root.rowHeights.length; i++) {
+      out.push(out[i] + root.rowHeights[i] + root.target.spacing)
+    }
+    return out
+  }
+  readonly property real contentLength: !target ? 0 : root.rowsKnown ? root.rowOffsets[root.rowHeights.length] - target.spacing : target.contentHeight
+
+  readonly property real maxScroll: target ? Math.max(0, root.contentLength - target.height) : 0
+  readonly property real visibleFrac: target && root.contentLength > 0 ? Math.min(1, target.height / root.contentLength) : 1
   property real listFraction: 0
-  readonly property real scrollFraction: root.listTarget ? root.listFraction : (root.maxScroll > 0 ? Math.max(0, Math.min(1, target.contentY / root.maxScroll)) : 0)
+  readonly property real scrollFraction: root.listTarget && !root.rowsKnown ? root.listFraction : (root.maxScroll > 0 ? Math.max(0, Math.min(1, (root.rowsKnown ? root.rowPosition : target.contentY) / root.maxScroll)) : 0)
   readonly property real thumbHeight: Math.max(Math.round(28 * Theme.scale), root.height * root.visibleFrac)
   readonly property real thumbTravel: Math.max(0, root.height - root.thumbHeight)
   readonly property real thumbY: root.thumbTravel * root.scrollFraction
@@ -43,6 +56,73 @@ Item {
       out.push(root.maxScroll)
     }
     return out
+  }
+
+  function rowAt(y) {
+    let low = 0
+    let high = root.rowHeights.length - 1
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      if (root.rowOffsets[mid] <= y) {
+        low = mid
+      } else {
+        high = mid - 1
+      }
+    }
+    return low
+  }
+
+  function position() {
+    const t = root.target
+    if (!root.rowsKnown) {
+      return t.contentY
+    }
+    if (root.placing) {
+      return root.rowPosition
+    }
+    let index = -1
+    for (let y = 0; y <= t.spacing + 1 && index < 0; y++) {
+      index = t.indexAt(0, t.contentY + y)
+    }
+    if (index < 0 || index >= root.rowHeights.length) {
+      return root.rowPosition
+    }
+    return root.rowOffsets[index] + t.contentY - t.itemAtIndex(index).y
+  }
+
+  function moveTo(y) {
+    const t = root.target
+    if (!root.rowsKnown) {
+      t.contentY = y
+      return
+    }
+    const index = root.rowAt(y)
+    root.placing = true
+    root.rowPosition = y
+    if (!t.itemAtIndex(index)) {
+      t.positionViewAtIndex(index, ListView.Beginning)
+    }
+    const item = t.itemAtIndex(index)
+    if (item) {
+      t.contentY = item.y + y - root.rowOffsets[index]
+    }
+    root.placing = false
+  }
+
+  function syncPosition() {
+    if (!root.rowsKnown || root.placing) {
+      return
+    }
+    const y = root.position()
+    root.placing = true
+    root.rowPosition = y
+    root.placing = false
+  }
+
+  function followEnd() {
+    if (root.rowsKnown && !root.dragActive && !root.animating && root.position() > root.maxScroll) {
+      root.moveTo(root.maxScroll)
+    }
   }
 
   function snapping() {
@@ -69,8 +149,8 @@ Item {
     if (!t || !root.snapping() || stepAnim.running || glideAnim.running) {
       return
     }
-    const at = root.nearestStop(Math.max(0, Math.min(root.maxScroll, t.contentY)))
-    if (Math.abs(at - t.contentY) < 0.5) {
+    const at = root.nearestStop(Math.max(0, Math.min(root.maxScroll, root.position())))
+    if (Math.abs(at - root.position()) < 0.5) {
       return
     }
     reboundAnim.stop()
@@ -108,10 +188,6 @@ Item {
     return stepAnim.running
   }
 
-  function animRunning() {
-    return root.animating
-  }
-
   function startRebound(pos) {
     reboundAnim.to = Math.max(0, Math.min(root.maxScroll, pos))
     reboundAnim.restart()
@@ -126,13 +202,14 @@ Item {
     if (!t || root.dragActive) {
       return
     }
-    if (t.contentY < 0 || t.contentY > root.maxScroll) {
+    const at = root.position()
+    if (at < 0 || at > root.maxScroll) {
       if (!stepAnim.running && !glideAnim.running && !jumpAnim.running && !reboundAnim.running && !jumpFracAnim.running) {
-        startRebound(t.contentY)
+        startRebound(at)
       }
       return
     }
-    if (!reboundAnim.running && t.positionViewAtIndex !== undefined && (t.contentY <= 0 || t.contentY >= root.maxScroll)) {
+    if (!reboundAnim.running && root.listTarget && !root.rowsKnown && (t.contentY <= 0 || t.contentY >= root.maxScroll)) {
       t.forceLayout()
       const first = t.contentY <= 0 ? t.itemAtIndex(0) : null
       if (first && Math.abs(first.y) > 1 && t.resetLayout !== undefined) {
@@ -165,9 +242,9 @@ Item {
       stepAnim.stop()
       glideAnim.stop()
       jumpAnim.stop()
-      const before = t.contentY
+      const before = root.position()
       const applied = root.overClamp(before - event.pixelDelta.y, before)
-      t.contentY = applied
+      root.moveTo(applied)
       root.trackVelocity(applied - before)
       if (applied < 0 || applied > root.maxScroll) {
         root.startRebound(applied)
@@ -203,7 +280,7 @@ Item {
       root.settleToStop()
       return
     }
-    const base = stepAnim.running ? root.animTarget : t.contentY
+    const base = stepAnim.running ? root.animTarget : root.position()
     const cap = t.height * Theme.scrollGlideMaxFrac
     const extra = Math.max(-cap, Math.min(cap, root.vel * root.glideDir * Theme.scrollGlideTauMs))
     const want = root.snapping() ? root.nearestStop(base + extra) : root.overClamp(base + extra, base)
@@ -236,8 +313,7 @@ Item {
   }
 
   function syncStep() {
-    const t = root.target
-    const base = stepAnim.running ? root.animTarget : t.contentY
+    const base = stepAnim.running ? root.animTarget : root.position()
     if (root.snapping()) {
       root.pendingPx = 0
       const rows = root.pendingRows < 0 ? Math.ceil(root.pendingRows) : Math.floor(root.pendingRows)
@@ -287,15 +363,15 @@ Item {
   }
 
   function currentFraction() {
-    if (root.listTarget) {
+    if (root.listTarget && !root.rowsKnown) {
       return root.listFraction
     }
-    return root.maxScroll > 0 ? Math.max(0, Math.min(1, root.target.contentY / root.maxScroll)) : 0
+    return root.maxScroll > 0 ? Math.max(0, Math.min(1, root.position() / root.maxScroll)) : 0
   }
 
   function updateListFraction() {
     const t = root.target
-    if (!t || t.positionViewAtIndex === undefined || t.count <= 1) {
+    if (!root.listTarget || root.rowsKnown || t.count <= 1) {
       return
     }
     if (t.contentY <= 0) {
@@ -320,8 +396,8 @@ Item {
     const t = root.target
     const f = Math.max(0, Math.min(1, frac))
     root.lastFraction = f
-    if (t.positionViewAtIndex === undefined) {
-      t.contentY = f * root.maxScroll
+    if (!root.listTarget || root.rowsKnown) {
+      root.moveTo(f * root.maxScroll)
       return
     }
     if (t.count <= 0) {
@@ -369,7 +445,7 @@ Item {
     root.dragIndex = -1
     root.bump()
     const target = Math.max(0, Math.min(1, frac))
-    if (t.positionViewAtIndex === undefined) {
+    if (!root.listTarget || root.rowsKnown) {
       root.animTarget = target * root.maxScroll
       jumpAnim.to = root.animTarget
       jumpAnim.restart()
@@ -383,6 +459,12 @@ Item {
     jumpFracAnim.restart()
   }
 
+  onContentLengthChanged: Qt.callLater(root.followEnd)
+
+  onRowPositionChanged: if (!root.placing) {
+    root.moveTo(root.rowPosition)
+  }
+
   onJumpFractionChanged: if (root.jumpArmed) {
     root.applyFraction(root.jumpFraction)
   }
@@ -391,11 +473,15 @@ Item {
     target: root.target
 
     function onContentYChanged() {
+      root.syncPosition()
       root.updateListFraction()
       root.bump()
     }
 
     function onContentHeightChanged() {
+      if (root.rowsKnown) {
+        return
+      }
       root.updateListFraction()
       root.healBounds()
     }
@@ -404,8 +490,8 @@ Item {
   NumberAnimation {
     id: stepAnim
 
-    target: root.target
-    property: "contentY"
+    target: root.rowsKnown ? root : root.target
+    property: root.rowsKnown ? "rowPosition" : "contentY"
     duration: 220
     easing.type: Easing.OutCubic
     onStopped: root.chainStopped()
@@ -414,8 +500,8 @@ Item {
   NumberAnimation {
     id: glideAnim
 
-    target: root.target
-    property: "contentY"
+    target: root.rowsKnown ? root : root.target
+    property: root.rowsKnown ? "rowPosition" : "contentY"
     duration: Theme.scrollGlideDurationMs
     easing.type: Easing.OutCubic
     onStopped: root.chainStopped()
@@ -424,8 +510,8 @@ Item {
   NumberAnimation {
     id: jumpAnim
 
-    target: root.target
-    property: "contentY"
+    target: root.rowsKnown ? root : root.target
+    property: root.rowsKnown ? "rowPosition" : "contentY"
     duration: 220
     easing.type: Easing.OutCubic
   }
@@ -462,8 +548,8 @@ Item {
   NumberAnimation {
     id: reboundAnim
 
-    target: root.target
-    property: "contentY"
+    target: root.rowsKnown ? root : root.target
+    property: root.rowsKnown ? "rowPosition" : "contentY"
     duration: Theme.scrollOvershootMs
     easing.type: Easing.OutCubic
     onStopped: root.healBounds()

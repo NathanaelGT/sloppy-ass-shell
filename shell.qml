@@ -2690,6 +2690,18 @@ ShellRoot {
       }, panel.testScrollState()))
     }
 
+    function notifScrollTo(position: real, screen: string): bool {
+      if (!TestDriver.active) {
+        return false
+      }
+      const panel = TestDriver.panel("notifications", screen && screen.length > 0 ? screen : "eDP-1")
+      if (!panel || !panel.open) {
+        return false
+      }
+      panel.testScrollTo(position)
+      return true
+    }
+
     function notifState(): string {
       if (!TestDriver.active) {
         return "{\"enabled\":false}"

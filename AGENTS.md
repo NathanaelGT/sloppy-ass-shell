@@ -114,6 +114,10 @@ Hand-written Quickshell 0.3.2 config. NixOS, Hyprland, Catppuccin Mocha, `Theme.
 - Music: Folders tab is a single drill-down browser (docs/adr/0001); Queue and Folders track cards
   share one design (docs/adr/0002) — the two delegates in `panels/MusicPanel.qml` mirror each
   other's metrics and must be kept in sync by hand.
+- Notifications: `panels/NotificationCardMetrics.qml` computes card heights without rendering them
+  and the scrollbar trusts it, so any layout change to the card delegate in
+  `panels/NotificationsPanel.qml` must be mirrored there. Check with `heightMismatches` in
+  `test notifScrollState` (must be 0 at rest).
 
 ## Style
 
