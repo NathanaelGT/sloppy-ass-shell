@@ -156,6 +156,7 @@ PanelBase {
   readonly property int sortChunkChars: 4000000
   property int sortToken: 0
   property var sortGroup: null
+  property bool openerHeld: false
   property bool searchOpen: false
   property string searchDraft: ""
   property string searchCommitted: ""
@@ -2631,6 +2632,7 @@ PanelBase {
     root.zoxideStatus = ""
     root.zoxideAcceptPending = false
     zoxideCard.inputText = ""
+    root.openerHeld = true
     root.zoxideOpen = true
     root.queryZoxide()
     Qt.callLater(() => zoxideCard.focusInput())
@@ -3238,6 +3240,7 @@ PanelBase {
     root.searchDraft = ""
     root.searchMatches = []
     root.searchIndex = -1
+    root.openerHeld = true
     root.searchOpen = true
     searchInput.text = ""
     Qt.callLater(() => searchInput.forceActiveFocus())
@@ -4190,6 +4193,13 @@ PanelBase {
         verticalAlignment: TextInput.AlignVCenter
         onTextChanged: root.setSearchDraft(text)
         onAccepted: root.commitSearch()
+        Keys.onPressed: event => {
+          if (event.isAutoRepeat && root.openerHeld) {
+            event.accepted = true
+          } else {
+            root.openerHeld = false
+          }
+        }
         Keys.onEscapePressed: event => {
           root.cancelSearch()
           event.accepted = true
@@ -5196,6 +5206,11 @@ PanelBase {
       minRows: root.zoxideLimit
       onInputEdited: text => root.setZoxideDraft(text)
       onInputKeyPressed: event => {
+        if (event.isAutoRepeat && root.openerHeld) {
+          event.accepted = true
+          return
+        }
+        root.openerHeld = false
         event.accepted = root.handleZoxideKey(event.key)
       }
       entries: root.zoxideResults.map((path, index) => ({

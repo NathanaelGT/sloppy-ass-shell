@@ -1932,7 +1932,9 @@ Item {
     anchors.fill: parent
     focus: root.autoFocusKeyCatcher
     Keys.onPressed: event => {
-      if (event.key === Qt.Key_Escape && !root.popupOpen && !root.captureEscape) {
+      if (event.key === Qt.Key_Escape && event.isAutoRepeat) {
+        event.accepted = true
+      } else if (event.key === Qt.Key_Escape && !root.popupOpen && !root.captureEscape) {
         Panels.close()
         event.accepted = true
       } else if (event.key === Qt.Key_Escape && (root.popupOpen || root.captureEscape)) {
