@@ -1,6 +1,7 @@
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.SystemTray
@@ -270,6 +271,80 @@ ShellRoot {
 
     function onUpdated() {
       shellIpc.showBrightness()
+    }
+  }
+
+  Variants {
+    model: [
+      {
+        name: "launcher",
+        description: "Toggle the launcher"
+      },
+      {
+        name: "explorer",
+        description: "Toggle the explorer"
+      },
+      {
+        name: "windowSwitcher",
+        description: "Cycle the window switcher"
+      },
+      {
+        name: "battery",
+        description: "Toggle the battery panel"
+      },
+      {
+        name: "volumeUp",
+        description: "Raise the volume"
+      },
+      {
+        name: "volumeDown",
+        description: "Lower the volume"
+      },
+      {
+        name: "volumeMute",
+        description: "Mute the output"
+      },
+      {
+        name: "micMute",
+        description: "Mute the microphone"
+      },
+      {
+        name: "brightnessUp",
+        description: "Raise the laptop brightness"
+      },
+      {
+        name: "brightnessDown",
+        description: "Lower the laptop brightness"
+      },
+      {
+        name: "extBrightnessUp",
+        description: "Raise the external monitor brightness"
+      },
+      {
+        name: "extBrightnessDown",
+        description: "Lower the external monitor brightness"
+      },
+      {
+        name: "mediaPlayPause",
+        description: "Play or pause media"
+      },
+      {
+        name: "mediaNext",
+        description: "Next track"
+      },
+      {
+        name: "mediaPrevious",
+        description: "Previous track"
+      }
+    ]
+    delegate: Component {
+      GlobalShortcut {
+        required property var modelData
+
+        name: modelData.name
+        description: modelData.description
+        onPressed: shellIpc[modelData.name]()
+      }
     }
   }
 
