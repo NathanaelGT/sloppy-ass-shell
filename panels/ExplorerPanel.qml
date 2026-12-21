@@ -173,6 +173,7 @@ PanelBase {
   property int bookmarkSelection: 0
   property bool actionOpen: false
   property int actionSelection: 0
+  property bool actionOnCurrent: false
   property bool phoneMenu: false
   readonly property int zoxideLimit: 4
   property bool zoxideOpen: false
@@ -1000,6 +1001,7 @@ PanelBase {
     root.bookmarkSelection = 0
     root.actionOpen = false
     root.actionSelection = 0
+    root.actionOnCurrent = false
     root.phoneMenu = false
     root.closeZoxideOverlay()
     root.flashText = ""
@@ -2484,20 +2486,31 @@ PanelBase {
   }
 
   function actionTarget() {
+    if (root.actionOnCurrent) {
+      return root.currentPath
+    }
     const entry = root.selectedEntry()
     return entry ? root.childPath(root.currentPath, entry.name) : ""
   }
 
   function actionIsDir() {
+    if (root.actionOnCurrent) {
+      return true
+    }
     const entry = root.selectedEntry()
     return !!entry && entry.isDir && !entry.broken
   }
 
-  function openActionOverlay() {
-    const entry = root.selectedEntry()
-    if (!entry || root.bookmarkOpen || root.zoxideOpen || ExplorerArchive.contains(root.currentPath) || (!entry.isDir && root.opensAsDir(entry))) {
+  function openActionOverlay(onCurrent) {
+    if (root.bookmarkOpen || root.zoxideOpen || ExplorerArchive.contains(root.currentPath)) {
       return false
     }
+    const useCurrent = onCurrent || (root.currentEntries.length === 0 && !root.loadingCurrent)
+    const entry = root.selectedEntry()
+    if (!useCurrent && (!entry || (!entry.isDir && root.opensAsDir(entry)))) {
+      return false
+    }
+    root.actionOnCurrent = useCurrent
     root.actionOpen = true
     root.actionSelection = 0
     root.phoneMenu = false
@@ -2509,6 +2522,7 @@ PanelBase {
       return false
     }
     root.actionOpen = false
+    root.actionOnCurrent = false
     root.phoneMenu = false
     root.disarmExitClose()
     return true
@@ -2537,16 +2551,12 @@ PanelBase {
   }
 
   function actionArgv(letter) {
-    const entry = root.selectedEntry()
-    if (!entry) {
-      return null
-    }
+    const path = root.actionTarget()
     const action = root.actionFor(letter)
-    if (!action) {
+    if (path.length === 0 || !action || !action.argv) {
       return null
     }
-    const path = root.childPath(root.currentPath, entry.name)
-    const dir = entry.isDir ? path : root.parentOf(path)
+    const dir = root.actionIsDir() ? path : root.parentOf(path)
     return action.argv(path, dir)
   }
 
@@ -3329,7 +3339,7 @@ PanelBase {
     return key === Qt.Key_Return || key === Qt.Key_Enter || (key >= Qt.Key_F1 && key <= Qt.Key_F12)
   }
 
-  function handleKey(text, ctrl, key) {
+  function handleKey(text, ctrl, key, shift) {
     if (root.dragActive) {
       root.endDrag()
       return true
@@ -3367,7 +3377,7 @@ PanelBase {
     } else if (key >= Qt.Key_F1 && key <= Qt.Key_F12) {
       root.jumpToBookmark(key - Qt.Key_F1 + 1)
     } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-      root.openActionOverlay()
+      root.openActionOverlay(shift)
     } else if (text === "g") {
       root.pressG()
     } else if (text === "G") {
@@ -3465,6 +3475,7 @@ PanelBase {
       actionPath: root.actionTarget(),
       actionLetters: root.pathActions.map(action => action.letter),
       actionLabels: root.pathActions.map(action => action.label),
+      actionCommands: root.pathActions.map(action => root.actionArgv(action.letter)),
       phoneMenu: root.phoneMenu,
       phones: ConnectedDevices.phones.map(phone => ({
             name: phone.name,
@@ -3705,7 +3716,11 @@ PanelBase {
   }
 
   function testActionOpen() {
-    return root.openActionOverlay()
+    return root.openActionOverlay(false)
+  }
+
+  function testActionOpenCurrent() {
+    return root.openActionOverlay(true)
   }
 
   function testActionMove(delta) {
@@ -3749,7 +3764,7 @@ PanelBase {
   }
 
   function testKey(text) {
-    return root.handleKey(text, false, 0)
+    return root.handleKey(text, false, 0, false)
   }
 
   function testRow(index, column) {
@@ -3858,7 +3873,8 @@ PanelBase {
       return
     }
     const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-    if (root.handleKey(event.text, ctrl, event.key)) {
+    const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+    if (root.handleKey(event.text, ctrl, event.key, shift)) {
       event.accepted = true
     }
   }
@@ -4325,7 +4341,7 @@ PanelBase {
             if (entry && entry.isDir) {
               root.enterSelected()
             } else if (entry) {
-              root.openActionOverlay()
+              root.openActionOverlay(false)
             }
           }
         }

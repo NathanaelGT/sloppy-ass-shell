@@ -1319,6 +1319,10 @@ ShellRoot {
       return root.explorerCall(panel => panel.testActionOpen()) === true
     }
 
+    function explorerActionOpenCurrent(): bool {
+      return root.explorerCall(panel => panel.testActionOpenCurrent()) === true
+    }
+
     function explorerActionMove(delta: int): bool {
       return root.explorerCall(panel => panel.testActionMove(delta)) === true
     }
