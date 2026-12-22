@@ -69,9 +69,7 @@ Singleton {
   }
 
   function revertStage(kind) {
-    if (kind === "dim") {
-      Brightness.revert()
-    } else if (kind === "dpms") {
+    if (kind === "dpms") {
       if (!LockState.stayDark) {
         LockState.dpmsOn()
       }
@@ -79,6 +77,7 @@ Singleton {
   }
 
   function revertAll() {
+    Brightness.revert()
     const kinds = Object.keys(applied)
     for (let i = 0; i < kinds.length; i++) {
       revertStage(kinds[i])
@@ -161,6 +160,14 @@ Singleton {
       }
     }
     onTriggered: root.tick()
+  }
+
+  Timer {
+    id: strandedDimTimer
+
+    interval: (IdleConfig.idleSeconds + 1) * 1000
+    running: IdleConfig.loaded && Brightness.dimmed && !Brightness.roundTrip && !root.running
+    onTriggered: Brightness.revert()
   }
 
   Connections {

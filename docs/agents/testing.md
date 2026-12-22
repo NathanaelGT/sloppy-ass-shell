@@ -490,7 +490,9 @@ instead: play real audio with `test musicCmd play` and watch
 `audioPlaying`/`mediaHold`/`chainRunning` — the hold arms after three
 seconds of playback, and `chainRunning` drops to false with `chainElapsed`
 reset. Reload caveats: after editing idle services prefer
-`reloadNow true`; a reload or restart while dimmed resets the Brightness
-singleton (`dimmed:false` with hardware still at 0, preDim lost) — restore
-manually (`brightnessctl set <n>%`, `ddcutil setvcp 10 <n>`) or re-run the
-round trip.
+`reloadNow true`; a soft reload while dimmed keeps `dimmed`/`preDim`. When
+the session is idle, the next input restores; when it is active, the restore
+comes about 6 s after the reload, even if input arrives sooner. A hard reload (`reloadNow true`) or restart while dimmed, or any
+reload while the Dim is still being applied, loses them (`dimmed:false` with
+hardware still at 0) — restore manually (`brightnessctl set <n>%`,
+`ddcutil setvcp 10 <n>`).

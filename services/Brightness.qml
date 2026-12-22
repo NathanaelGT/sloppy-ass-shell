@@ -15,9 +15,9 @@ Singleton {
   property bool extReadStale: false
   property bool lastTouchedInt: true
   property var ddcMap: ({})
-  property bool dimmed: false
-  property var preDim: ({})
-  property var dimDisplays: ({})
+  property alias dimmed: persisted.dimmed
+  readonly property var preDim: JSON.parse(persisted.preDim)
+  readonly property var dimDisplays: JSON.parse(persisted.dimDisplays)
   property bool roundTrip: false
   property bool pendingRestore: false
   property bool dimQueued: false
@@ -245,7 +245,7 @@ Singleton {
     for (let i = 0; i < names.length; i++) {
       const name = names[i]
       const disp = ddcMap[name]
-      lines.push("cur=$(ddcutil getvcp 10 --brief --display " + disp + " 2>/dev/null | awk '{print $4}')")
+      lines.push(readExt(disp))
       lines.push("if [ -z \"$cur\" ] || [ \"$cur\" = \"0\" ]; then echo \"SKIP " + name + "\"; else")
       lines.push("  echo \"DIM " + name + " $cur " + disp + "\"")
       lines.push("  ddcutil setvcp 10 0 --display " + disp + " >/dev/null 2>&1")
@@ -262,19 +262,19 @@ Singleton {
   function restoreScript() {
     const names = Object.keys(preDim)
     const lines = []
+    if (preDim["eDP-1"] !== undefined) {
+      lines.push("brightnessctl set " + preDim["eDP-1"] + "% >/dev/null 2>&1")
+      lines.push("echo \"RST eDP-1 " + preDim["eDP-1"] + " 100\"")
+    }
     for (let i = 0; i < names.length; i++) {
       const name = names[i]
       const value = preDim[name]
       const display = root.dimDisplays[name]
       if (display !== undefined) {
-        lines.push("ddcutil setvcp 10 " + value + " --display " + display + " >/dev/null 2>&1")
-        lines.push("echo \"RST " + name + " " + value + " 100\"")
+        lines.push("timeout -s KILL 8 bash -c 'until ddcutil setvcp 10 " + value + " --display " + display + "; do sleep 1; done' >/dev/null 2>&1 && echo \"RST " + name + " " + value + " 100\" &")
       }
     }
-    if (preDim["eDP-1"] !== undefined) {
-      lines.push("brightnessctl set " + preDim["eDP-1"] + "% >/dev/null 2>&1")
-      lines.push("echo \"RST eDP-1 " + preDim["eDP-1"] + " 100\"")
-    }
+    lines.push("wait")
     return lines.join("\n")
   }
 
@@ -294,6 +294,7 @@ Singleton {
   }
 
   function revert() {
+    root.dimQueued = false
     if (dimProc.running) {
       root.pendingRestore = true
       return true
@@ -317,6 +318,7 @@ Singleton {
     root.restoreQueued = false
     restoreProc.command = ["bash", "-lc", restoreScript()]
     restoreProc.running = true
+    procWatchdog.restart()
     return true
   }
 
@@ -336,9 +338,11 @@ Singleton {
         displays[parts[1]] = display
       }
     }
-    root.dimDisplays = displays
-    root.preDim = stored
+    persisted.dimDisplays = JSON.stringify(displays)
+    persisted.preDim = JSON.stringify(stored)
     root.dimmed = true
+    root.intReadStale = true
+    root.extReadStale = true
     root.intLevel = 0
     root.extLevel = 0
     root.level = 0
@@ -352,26 +356,30 @@ Singleton {
     }
   }
 
-  function applyRestore(text) {
-    root.roundTrip = false
-    root.dimmed = false
-    const lines = text.trim().split("\n")
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].trim().split(/\s+/)
-      if (parts.length < 3 || parts[0] !== "RST") {
-        continue
-      }
-      const value = parseInt(parts[2], 10)
-      if (isNaN(value)) {
-        continue
-      }
-      if (parts[1] === "eDP-1") {
-        root.intLevel = value / 100
-      } else {
-        root.extLevel = value / 100
-      }
+  function applyRestored(line) {
+    const parts = line.trim().split(/\s+/)
+    if (parts.length < 3 || parts[0] !== "RST") {
+      return
+    }
+    const value = parseInt(parts[2], 10)
+    if (isNaN(value)) {
+      return
+    }
+    if (parts[1] === "eDP-1") {
+      root.intReadStale = true
+      root.intBase = value / 100
+      root.intLevel = root.intBase
+    } else {
+      root.extReadStale = true
+      root.extBase = value / 100
+      root.extLevel = root.extBase
     }
     root.level = root.lastTouchedInt ? root.intLevel : root.extLevel
+  }
+
+  function finishRestore() {
+    root.roundTrip = false
+    root.dimmed = false
     root.refresh()
   }
 
@@ -396,6 +404,16 @@ Singleton {
       intQueue: root.intQueue.length,
       ddc: root.ddcMap
     }
+  }
+
+  PersistentProperties {
+    id: persisted
+
+    reloadableId: "brightness"
+
+    property bool dimmed: false
+    property string preDim: "{}"
+    property string dimDisplays: "{}"
   }
 
   Process {
@@ -469,9 +487,10 @@ Singleton {
     id: restoreProc
     command: ["bash", "-lc", "true"]
     running: false
-    stdout: StdioCollector {
-      onStreamFinished: root.applyRestore(text)
+    stdout: SplitParser {
+      onRead: line => root.applyRestored(line)
     }
+    onExited: root.finishRestore()
   }
 
   Timer {
