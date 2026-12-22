@@ -272,10 +272,8 @@ PanelBase {
   property real lastMoveAt: 0
   property bool fastScroll: false
   readonly property int preloadDirItems: 2000
-  property int refreshIndex: -1
   readonly property int largeDirItems: 20000
   readonly property int headDirItems: 5000
-  property string partialCurrent: ""
   property var headCache: ({})
   property var hoverTarget: null
   property SmoothScroll activeScroll: null
@@ -537,10 +535,8 @@ PanelBase {
     }
     delete root.cache[path]
     if (path === root.currentPath) {
-      const entry = root.selectedEntry()
       root.countCache = ({})
-      root.refreshIndex = root.selected
-      root.loadCurrent(entry ? entry.name : "")
+      root.loadCurrent(root.pendingSelectName)
     } else if (path === root.parentOf(root.currentPath)) {
       root.loadParent()
     } else if (path === root.previewPath && root.previewKind === "dir") {
@@ -1049,7 +1045,6 @@ PanelBase {
     const seed = root.previewPath === path ? root.previewAll : []
     root.cancelReads()
     root.purgeCaches(path)
-    root.refreshIndex = -1
     root.rememberCursor()
     root.clearSearch()
     root.previousPath = root.currentPath
@@ -1081,7 +1076,7 @@ PanelBase {
     slowTimer.restart()
     if (seed && seed.length > 0) {
       root.receiveHead("current", root.currentPath, seed, root.sortReverse, root.showHidden)
-    } else if (root.wantsHead(root.currentPath)) {
+    } else if (root.selected < 0 && root.wantsHead(root.currentPath)) {
       root.requestHead(root.currentPath, "current", currentColumn)
     }
     root.enqueueRead(root.currentPath, "current")
@@ -1112,16 +1107,13 @@ PanelBase {
       return
     }
     if (role === "current") {
-      if (!root.loadingCurrent || entries.length === 0) {
+      if (!root.loadingCurrent || root.selected >= 0 || entries.length === 0) {
         return
       }
-      root.partialCurrent = path
       root.currentAll = entries
       root.currentEntries = root.filterEntries(entries)
-      if (root.selected < 0) {
-        const name = root.pendingSelectName.length > 0 ? root.pendingSelectName : (root.cursorMemory[path] || "")
-        root.selected = Math.max(0, root.entryIndex(root.currentEntries, name))
-      }
+      const name = root.pendingSelectName.length > 0 ? root.pendingSelectName : (root.cursorMemory[path] || "")
+      root.selected = Math.max(0, root.entryIndex(root.currentEntries, name))
       currentColumn.reveal(root.selected)
     } else if (role === "preview") {
       if (!root.loadingPreview) {
@@ -1139,15 +1131,14 @@ PanelBase {
   }
 
   function applyCurrent(listing) {
-    const partialName = root.partialCurrent === root.currentPath && root.selected >= 0 && root.selected < root.currentEntries.length ? root.currentEntries[root.selected].name : ""
-    root.partialCurrent = ""
+    const live = root.selectedEntry()
     root.loadingCurrent = false
     root.slowRead = false
     slowTimer.stop()
     root.currentAll = listing.entries
     root.currentEntries = root.filterEntries(listing.entries)
     root.currentDenied = listing.denied
-    let name = partialName.length > 0 ? partialName : root.pendingSelectName
+    let name = live ? live.name : root.pendingSelectName
     if (name.length === 0 && root.cursorMemory[root.currentPath]) {
       name = root.cursorMemory[root.currentPath]
     }
@@ -1156,11 +1147,10 @@ PanelBase {
       const found = root.entryIndex(root.currentEntries, name)
       if (found >= 0) {
         index = found
-      } else if (root.refreshIndex >= 0) {
-        index = Math.min(root.refreshIndex, root.currentEntries.length - 1)
+      } else if (live) {
+        index = Math.min(root.selected, root.currentEntries.length - 1)
       }
     }
-    root.refreshIndex = -1
     root.selected = root.currentEntries.length === 0 ? -1 : index
     root.pendingSelectName = ""
     const shown = root.selectedEntry()
