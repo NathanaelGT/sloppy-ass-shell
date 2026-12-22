@@ -23,6 +23,7 @@ PanelWindow {
   readonly property bool needed: root.loadedCount > 0 || Panels.barHoverScreen === root.modelData.name || Hypr.focusedScreenName === root.modelData.name
   property bool lingering: false
   property bool opening: false
+  property bool recycling: false
 
   function anyPanel(key, value) {
     return root.shownPanels.some(panel => panel[key] === value)
@@ -38,7 +39,7 @@ PanelWindow {
 
   screen: modelData
   color: "transparent"
-  visible: root.shownPanels.length > 0 || root.shared && (root.opening || (root.needed || root.lingering) && !Hypr.fullscreen(root.modelData.name))
+  visible: root.shownPanels.length > 0 || root.shared && (root.opening || !root.recycling && (root.needed || root.lingering) && !Hypr.fullscreen(root.modelData.name))
 
   anchors {
     top: true
@@ -67,25 +68,24 @@ PanelWindow {
   }
 
   onLoadedCountChanged: {
-    reclaimTimer.redraws = 0
-    reclaimTimer.running = root.loadedCount === 0
+    root.recycling = false
+    recycleTimer.remaps = 0
+    recycleTimer.running = root.loadedCount === 0
   }
 
   Timer {
-    id: reclaimTimer
+    id: recycleTimer
 
-    property int redraws: 0
+    property int remaps: 0
 
-    interval: 700
+    interval: root.recycling || recycleTimer.remaps === 0 ? 100 : 1500
     repeat: true
     onTriggered: {
-      if (root.visible) {
-        root.contentItem.Window.window.update()
+      root.recycling = !root.recycling
+      if (!root.recycling) {
+        recycleTimer.remaps += 1
       }
-      reclaimTimer.redraws += 1
-      if (reclaimTimer.redraws === 4) {
-        reclaimTimer.stop()
-      }
+      recycleTimer.running = recycleTimer.remaps < 2
     }
   }
 

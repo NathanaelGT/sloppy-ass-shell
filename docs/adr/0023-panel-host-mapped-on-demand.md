@@ -23,8 +23,10 @@ that window renders again, and an empty host never does.
 - `Panels.open()` wakes the target host before it changes any panel state. A
   loaded panel that is reparented from a mapped host to an unmapped one crashes
   Qt ("Cannot use same item on different windows at the same time").
-- After the last panel unloads, the host requests four redraws 700 ms apart so
-  the freed textures are returned.
+- After the last panel unloads, the host is unmapped for 0.1 s twice, 1.5 s
+  apart, so the graphics memory it held is returned. Loading or opening a panel
+  cancels this. The second remap is needed because the buffers freed by the
+  first one only came back in tests after another window was torn down.
 
 ## Considered options
 
@@ -32,3 +34,9 @@ that window renders again, and an empty host never does.
   took about 80 ms longer to show its first frame.
 - Keep every host mapped and only add the redraws: rejected, the unfocused
   screen still holds a swapchain and a GL context it cannot use.
+- Request four redraws after the last panel unloads instead of remapping:
+  replaced, the sandbox kept about 270 MB of graphics memory after eight panels
+  where two remaps return to the 130 to 150 MB of a fresh start. The first
+  frame of the next open is about 20 ms later.
+- Remap only once: rejected, about 215 MB stayed allocated, also with a gap of
+  1.5 s or 4 s.
