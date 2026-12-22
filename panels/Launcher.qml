@@ -367,21 +367,22 @@ PanelBase {
 
   function insertProducts(text) {
     const out = []
+    let prev = ""
     for (let i = 0; i < text.length; i++) {
       const c = text.charAt(i)
-      if (i > 0) {
-        const prev = text.charAt(i - 1)
-        let insert = false
-        if (prev === ")") {
-          insert = c === "(" || /[0-9.]/.test(c)
-        } else if (/[0-9.]/.test(prev) && c === "(") {
-          insert = true
-        }
-        if (insert) {
-          out.push("*")
-        }
+      let insert = false
+      if (prev === ")") {
+        insert = c === "(" || /[0-9.]/.test(c)
+      } else if (/[0-9.]/.test(prev) && c === "(") {
+        insert = true
+      }
+      if (insert) {
+        out.push("*")
       }
       out.push(c)
+      if (/\S/.test(c)) {
+        prev = c
+      }
     }
     return out.join("")
   }
