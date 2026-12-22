@@ -113,7 +113,10 @@ BarButton {
         break
       }
     }
-    const next = ((idx < 0 ? 0 : idx) + (delta > 0 ? 1 : count - 1)) % count
+    let next = delta > 0 ? 0 : count - 1
+    if (idx >= 0) {
+      next = (idx + (delta > 0 ? 1 : count - 1)) % count
+    }
     Hypr.focusToplevel(list[next].address)
   }
 
