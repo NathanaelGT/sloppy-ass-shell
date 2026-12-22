@@ -22,12 +22,14 @@ PanelWindow {
   readonly property int loadedCount: root.loadedPanels.length
   readonly property bool needed: root.loadedCount > 0 || Panels.barHoverScreen === root.modelData.name || Hypr.focusedScreenName === root.modelData.name
   property bool lingering: false
+  property bool opening: false
 
   function anyPanel(key, value) {
     return root.shownPanels.some(panel => panel[key] === value)
   }
 
   function wake() {
+    root.opening = true
     root.lingering = true
     if (!root.needed) {
       lingerTimer.restart()
@@ -36,7 +38,7 @@ PanelWindow {
 
   screen: modelData
   color: "transparent"
-  visible: root.shownPanels.length > 0 || root.shared && (root.needed || root.lingering) && !Hypr.fullscreen(root.modelData.name)
+  visible: root.shownPanels.length > 0 || root.shared && (root.opening || (root.needed || root.lingering) && !Hypr.fullscreen(root.modelData.name))
 
   anchors {
     top: true

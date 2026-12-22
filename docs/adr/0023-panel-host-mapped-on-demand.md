@@ -18,7 +18,8 @@ that window renders again, and an empty host never does.
 - The host is mapped while its screen is focused (keyboard and IPC opens go to
   the focused screen), while its bar is hovered, and while it holds a loaded
   panel. It lingers for 5 s after the last of these ends.
-- A fullscreen window on the screen still unmaps it unless a panel is shown.
+- A fullscreen window on the screen still unmaps it unless a panel is shown or
+  `Panels.open()` is moving one there.
 - `Panels.open()` wakes the target host before it changes any panel state. A
   loaded panel that is reparented from a mapped host to an unmapped one crashes
   Qt ("Cannot use same item on different windows at the same time").

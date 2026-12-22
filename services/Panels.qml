@@ -217,6 +217,9 @@ Singleton {
       name: name,
       screen: screen
     }
+    if (host) {
+      host.opening = false
+    }
   }
 
   function prewarm(name) {
