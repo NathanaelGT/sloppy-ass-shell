@@ -9,6 +9,10 @@ Singleton {
   property real level: 0
   property real intLevel: 0
   property real extLevel: 0
+  property real intBase: 0
+  property real extBase: 0
+  property bool intReadStale: false
+  property bool extReadStale: false
   property bool lastTouchedInt: true
   property var ddcMap: ({})
   property bool dimmed: false
@@ -51,7 +55,7 @@ Singleton {
     return Math.min(1, Math.max(0, v))
   }
 
-  function applyResult(text) {
+  function applyReading(text) {
     const parts = text.trim().split(/\s+/)
     let parsed = false
     if (parts.length >= 4) {
@@ -61,14 +65,23 @@ Singleton {
         const v = current / max
         parsed = true
         if (parts[0] === "EXT") {
+          root.extBase = v
           if (root.changeQueue.length === 0) {
             root.extLevel = v
           }
         } else if (parts[0] === "INT") {
-          root.intLevel = v
+          root.intBase = v
+          if (root.intQueue.length === 0) {
+            root.intLevel = v
+          }
         }
       }
     }
+    return parsed
+  }
+
+  function applyResult(text) {
+    const parsed = applyReading(text)
     if (root.notifyUpdate) {
       root.notifyUpdate = false
       if (parsed) {
@@ -80,16 +93,47 @@ Singleton {
     runNextInt()
   }
 
+  function applyRefresh(text) {
+    const stale = text.startsWith("INT") ? root.intReadStale : root.extReadStale
+    if (!stale) {
+      applyReading(text)
+    }
+  }
+
+  function rollBackInt() {
+    if (root.intQueue.length > 0) {
+      return
+    }
+    root.intLevel = root.intBase
+    root.level = root.lastTouchedInt ? root.intLevel : root.extLevel
+    root.updated()
+  }
+
+  function rollBackExt() {
+    if (root.changeQueue.length > 0) {
+      return
+    }
+    root.extLevel = root.extBase
+    root.level = root.lastTouchedInt ? root.intLevel : root.extLevel
+    root.updated()
+  }
+
+  function readExt(display) {
+    return "cur=$(ddcutil getvcp 10 --brief --display " + display + " 2>/dev/null | awk '$1 == \"VCP\" && $3 == \"C\" {print $4}')"
+  }
+
   function script(delta) {
     const cases = Object.keys(ddcMap).map(name => "  " + name + ") disp=" + ddcMap[name] + " ;;").join("\n")
     const read = delta === null
-    return ["cx=$(hyprctl cursorpos -j | tr -d ' \\n' | sed 's/.*\"x\":\\([-0-9]*\\).*/\\1/')", "cy=$(hyprctl cursorpos -j | tr -d ' \\n' | sed 's/.*\"y\":\\([-0-9]*\\).*/\\1/')", "mon=$(hyprctl monitors | awk -v cx=\"$cx\" -v cy=\"$cy\" '/^Monitor /{name=$2} / at /{split($0,a,\" at \"); split(a[2],at,\"x\"); split(a[1],sz,\"@\"); split(sz[1],wh,\"x\"); if (cx>=at[1] && cx<at[1]+wh[1] && cy>=at[2] && cy<at[2]+wh[2]) {print name; exit}}')", "disp=\"\"", "case \"$mon\" in", cases, "esac", read ? "DELTA=\"\"" : "DELTA=" + delta, "clamp() { local v=$1; [ \"$v\" -lt 1 ] && v=1; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "if [ -n \"$disp\" ]; then", "  if [ -z \"$DELTA\" ]; then", "    cur=$(ddcutil getvcp 10 --brief --display $disp 2>/dev/null | awk '{print $4}')", "    echo \"EXT $mon ${cur:-0} 100\"", "  else", "    cur=$(ddcutil getvcp 10 --brief --display $disp 2>/dev/null | awk '{print $4}')", "    new=$(clamp $(( ${cur:-0} + DELTA )))", "    ddcutil setvcp 10 $new --display $disp >/dev/null 2>&1", "    echo \"EXT $mon $new 100\"", "  fi", "elif [ -z \"$mon\" ] || [ \"$mon\" = \"eDP-1\" ]; then", "  if [ -z \"$DELTA\" ]; then", "    cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "    echo \"INT $mon ${cur:-0} 100\"", "  else", "    cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "    new=$(clamp $(( ${cur:-0} + DELTA )))", "    brightnessctl set ${new}% >/dev/null 2>&1", "    echo \"INT $mon $new 100\"", "  fi", "else", "  echo \"SKIP $mon 0 100\"", "fi"].join("\n")
+    return ["cx=$(hyprctl cursorpos -j | tr -d ' \\n' | sed 's/.*\"x\":\\([-0-9]*\\).*/\\1/')", "cy=$(hyprctl cursorpos -j | tr -d ' \\n' | sed 's/.*\"y\":\\([-0-9]*\\).*/\\1/')", "mon=$(hyprctl monitors | awk -v cx=\"$cx\" -v cy=\"$cy\" '/^Monitor /{name=$2} / at /{split($0,a,\" at \"); split(a[2],at,\"x\"); split(a[1],sz,\"@\"); split(sz[1],wh,\"x\"); if (cx>=at[1] && cx<at[1]+wh[1] && cy>=at[2] && cy<at[2]+wh[2]) {print name; exit}}')", "disp=\"\"", "case \"$mon\" in", cases, "esac", read ? "DELTA=\"\"" : "DELTA=" + delta, "clamp() { local v=$1; [ \"$v\" -lt 1 ] && v=1; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "if [ -n \"$disp\" ]; then", "  if [ -z \"$DELTA\" ]; then", "    " + readExt("$disp"), "    if [ -n \"$cur\" ]; then echo \"EXT $mon $cur 100\"; fi", "  else", "    " + readExt("$disp"), "    if [ -n \"$cur\" ]; then", "      new=$(clamp $(( $cur + DELTA )))", "      ddcutil setvcp 10 $new --display $disp >/dev/null 2>&1", "      echo \"EXT $mon $new 100\"", "    fi", "  fi", "elif [ -z \"$mon\" ] || [ \"$mon\" = \"eDP-1\" ]; then", "  if [ -z \"$DELTA\" ]; then", "    cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "    if [ -n \"$cur\" ]; then echo \"INT $mon $cur 100\"; fi", "  else", "    cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "    if [ -n \"$cur\" ]; then", "      new=$(clamp $(( $cur + DELTA )))", "      brightnessctl set ${new}% >/dev/null 2>&1", "      echo \"INT $mon $new 100\"", "    fi", "  fi", "else", "  echo \"SKIP $mon 0 100\"", "fi"].join("\n")
   }
 
   function refresh() {
     if (workProc.running || refreshProc.running || changeQueue.length > 0) {
       return
     }
+    root.intReadStale = intProc.running || intQueue.length > 0
+    root.extReadStale = false
     refreshProc.command = ["bash", "-lc", script(null)]
     refreshProc.running = true
   }
@@ -102,6 +146,10 @@ Singleton {
     if (Math.round(Math.abs(delta) * 100) <= 0) {
       return
     }
+    if (!intProc.running && intQueue.length === 0) {
+      root.intBase = root.intLevel
+    }
+    root.intReadStale = true
     root.intLevel = clampLevel(root.intLevel + delta)
     root.level = root.intLevel
     root.lastTouchedInt = true
@@ -114,6 +162,10 @@ Singleton {
       detectTimer.restart()
       return
     }
+    if (!workProc.running && changeQueue.length === 0) {
+      root.extBase = root.extLevel
+    }
+    root.extReadStale = true
     root.extLevel = clampLevel(root.extLevel + delta)
     root.level = root.extLevel
     root.lastTouchedInt = false
@@ -126,7 +178,7 @@ Singleton {
       syncTimer.restart()
       return
     }
-    intSyncProc.command = ["bash", "-lc", "cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')\necho \"INT eDP-1 ${cur:-0} 100\""]
+    intSyncProc.command = ["bash", "-lc", "cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')\nif [ -n \"$cur\" ]; then echo \"INT eDP-1 $cur 100\"; fi"]
     intSyncProc.running = true
   }
 
@@ -180,11 +232,11 @@ Singleton {
     const names = Object.keys(ddcMap)
     const name = names[0]
     const disp = ddcMap[name]
-    return ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "cur=$(ddcutil getvcp 10 --brief --display " + disp + " 2>/dev/null | awk '{print $4}')", "new=$(clamp $(( ${cur:-0} + " + delta + " )))", "ddcutil setvcp 10 $new --display " + disp + " >/dev/null 2>&1", "echo \"EXT " + name + " $new 100\""].join("\n")
+    return ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", readExt(disp), "if [ -n \"$cur\" ]; then", "  new=$(clamp $(( $cur + " + delta + " )))", "  ddcutil setvcp 10 $new --display " + disp + " >/dev/null 2>&1", "  echo \"EXT " + name + " $new 100\"", "fi"].join("\n")
   }
 
   function intScript(delta) {
-    return ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "new=$(clamp $(( ${cur:-0} + " + delta + " )))", "brightnessctl set ${new}% >/dev/null 2>&1", "echo \"INT eDP-1 $new 100\""].join("\n")
+    return ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "if [ -n \"$cur\" ]; then", "  new=$(clamp $(( $cur + " + delta + " )))", "  brightnessctl set ${new}% >/dev/null 2>&1", "  echo \"INT eDP-1 $new 100\"", "fi"].join("\n")
   }
 
   function dimScript() {
@@ -363,7 +415,12 @@ Singleton {
     command: ["bash", "-lc", "true"]
     running: false
     stdout: StdioCollector {
-      onStreamFinished: root.applyResult(text)
+      onStreamFinished: {
+        if (text.trim() === "") {
+          root.rollBackExt()
+        }
+        root.applyResult(text)
+      }
     }
   }
 
@@ -372,7 +429,12 @@ Singleton {
     command: ["bash", "-lc", "true"]
     running: false
     stdout: StdioCollector {
-      onStreamFinished: root.applyResult(text)
+      onStreamFinished: {
+        if (text.trim() === "") {
+          root.rollBackInt()
+        }
+        root.applyResult(text)
+      }
     }
   }
 
@@ -390,7 +452,7 @@ Singleton {
     command: ["bash", "-lc", "true"]
     running: false
     stdout: StdioCollector {
-      onStreamFinished: root.applyResult(text)
+      onStreamFinished: root.applyRefresh(text)
     }
   }
 
