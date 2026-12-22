@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "PercentCode.js" as PercentCode
 
 Singleton {
   id: root
@@ -15,12 +16,7 @@ Singleton {
   }
 
   function localPath(url) {
-    const raw = url.replace(/^file:\/\//, "")
-    try {
-      return decodeURIComponent(raw)
-    } catch (e) {
-      return raw
-    }
+    return PercentCode.decode(url.replace(/^file:\/\//, ""))
   }
 
   function readLine(line) {

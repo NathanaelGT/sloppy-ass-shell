@@ -2,6 +2,7 @@ import QtQuick
 import "../theme"
 import "../components"
 import "../services"
+import "../services/PercentCode.js" as PercentCode
 
 PanelBase {
   id: root
@@ -153,7 +154,7 @@ PanelBase {
       return ""
     }
     const base = url.replace(/[?#].*$/, "").replace(/\/+$/, "")
-    const name = root.mozString(drop, "application/x-moz-file-promise-dest-filename") || decodeURIComponent(base.slice(base.lastIndexOf("/") + 1)) || "image"
+    const name = root.mozString(drop, "application/x-moz-file-promise-dest-filename") || PercentCode.decode(base.slice(base.lastIndexOf("/") + 1)) || "image"
     return root.isInline(url) ? name.replace(/\.[^.]*$/, "") + ".png" : name
   }
 

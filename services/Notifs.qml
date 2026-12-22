@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Notifications
 import "."
+import "PercentCode.js" as PercentCode
 
 Singleton {
   id: root
@@ -566,20 +567,12 @@ Singleton {
     })
   }
 
-  function decodedPath(path) {
-    try {
-      return decodeURIComponent(path)
-    } catch (e) {
-      return path
-    }
-  }
-
   function localImagePath(src) {
     let p = src === undefined || src === null ? "" : String(src)
     if (p.indexOf("image://icon/") === 0) {
       p = p.substring(13)
     } else if (p.indexOf("file://") === 0) {
-      p = root.decodedPath(p.substring(7))
+      p = PercentCode.decode(p.substring(7))
     }
     if (p.indexOf("/") !== 0) {
       return ""
@@ -632,7 +625,7 @@ Singleton {
     const sn = hints && hints["sound-name"] ? String(hints["sound-name"]) : ""
     let file = ""
     if (sf !== "") {
-      file = sf.indexOf("file://") === 0 ? root.decodedPath(sf.substring(7)) : sf
+      file = sf.indexOf("file://") === 0 ? PercentCode.decode(sf.substring(7)) : sf
     } else if (sn !== "") {
       file = root.soundDir + sn + (sn.indexOf(".") === -1 ? ".oga" : "")
     } else {
