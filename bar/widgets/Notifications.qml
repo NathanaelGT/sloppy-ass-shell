@@ -28,10 +28,7 @@ BarButton {
   onRightClicked: Notifs.dnd = !Notifs.dnd
   onMiddleClicked: Notifs.dismissAll()
 
-  readonly property int count: {
-    const list = Notifs.active
-    return list && typeof list.length === "number" ? list.length : 0
-  }
+  readonly property int count: Notifs.active.values.length
 
   readonly property int unread: NotifStore.unreadCount
 
