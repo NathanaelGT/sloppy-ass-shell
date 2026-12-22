@@ -46,6 +46,7 @@ Singleton {
   property var awaiting: null
   property var sendQueue: []
   property bool clearingQueue: false
+  property int clearSeq: 0
   property bool localQueuePending: false
   property bool localOrderApplied: false
 
@@ -725,7 +726,7 @@ Singleton {
       return
     }
     root.send("random 0", null)
-    root.reorderRemaining()
+    root.reorderRemaining(root.song)
   }
 
   function playFolder(dir, screen) {
@@ -773,7 +774,7 @@ Singleton {
       root.send("playlistinfo", l => {
         root.applyQueue(root.parseSongs(l))
         if (root.weightedRandom) {
-          root.reorderRemaining()
+          root.reorderRemaining(root.song)
         }
       })
     })
@@ -842,6 +843,7 @@ Singleton {
 
   function beginClear() {
     root.clearingQueue = true
+    root.clearSeq += 1
     clearGuardTimer.restart()
   }
 
@@ -1182,11 +1184,11 @@ Singleton {
     return 1
   }
 
-  function reorderRemaining() {
+  function reorderRemaining(currentSong) {
     if (!root.connected || root.queue.length <= 1) {
       return
     }
-    const curId = root.song ? root.song.id : -1
+    const curId = currentSong ? currentSong.id : -1
     const remaining = root.queue.filter(q => q.id !== curId)
     const scored = remaining.map(q => ({
           q: q,
@@ -1195,56 +1197,33 @@ Singleton {
     scored.sort((a, b) => b.key - a.key)
     const cur = root.queue.find(q => q.id === curId)
     const ordered = cur ? [cur].concat(scored.map(s => s.q)) : scored.map(s => s.q)
-    const atPos = {}
-    for (let i = 0; i < root.queue.length; i++) {
-      atPos[root.queue[i].id] = i
-    }
+    const ids = root.queue.map(q => q.id)
     const moves = []
     for (let i = 0; i < ordered.length; i++) {
       const id = ordered[i].id
-      if (atPos[id] === i) {
+      const from = ids.indexOf(id, i)
+      if (from === i) {
         continue
       }
-      const from = atPos[id]
-      for (const k in atPos) {
-        const p = atPos[k]
-        if (p === from) {
-          continue
-        }
-        if (from < i && p > from && p <= i) {
-          atPos[k] = p - 1
-        } else if (from > i && p < from && p >= i) {
-          atPos[k] = p + 1
-        }
-      }
-      atPos[id] = i
+      ids.splice(from, 1)
+      ids.splice(i, 0, id)
       moves.push("moveid " + id + " " + i)
-    }
-    if (root.state !== "play") {
-      moves.push("play 0")
     }
     if (moves.length === 0) {
       return
     }
     root.localQueuePending = true
-    const chunks = []
     for (let i = 0; i < moves.length; i += 400) {
-      chunks.push(moves.slice(i, i + 400))
+      const batch = moves.slice(i, i + 400)
+      const onDone = i + 400 >= moves.length ? () => root.applyLocalOrder(ordered) : null
+      root.send("command_list_begin\n" + batch.join("\n") + "\ncommand_list_end", onDone)
     }
-    let ci = 0
-    const runChunk = () => {
-      if (ci >= chunks.length) {
-        root.applyLocalOrder(ordered)
-        return
-      }
-      const batch = chunks[ci]
-      ci += 1
-      root.send("command_list_begin\n" + batch.join("\n") + "\ncommand_list_end", runChunk)
-    }
-    runChunk()
   }
 
   function applyLocalOrder(ordered) {
+    if (!root.localQueuePending) {
+      return
+    }
     root.queue = ordered.map((q, i) => Object.assign({}, q, {
         pos: i
       }))
@@ -1259,13 +1238,17 @@ Singleton {
 
   function clearAndPlayWeighted(dir) {
     root.beginClear()
+    const seq = root.clearSeq
     root.send("clear", null)
     const addCmd = dir === "" ? 'add ""' : 'add "' + root.esc(dir) + '"'
     root.send(addCmd, () => {
-      root.send("play", null)
       root.send("playlistinfo", l => {
+        if (seq !== root.clearSeq) {
+          return
+        }
         root.applyQueue(root.parseSongs(l))
-        root.reorderRemaining()
+        root.reorderRemaining(null)
+        root.send("play 0", null)
       })
     })
   }
