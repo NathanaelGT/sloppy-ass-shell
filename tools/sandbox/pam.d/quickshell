@@ -1,3 +1,5 @@
 #%PAM-1.0
-auth     required    pam_exec.so expose_authtok quiet /run/current-system/sw/bin/bash /run/sandbox/password.sh
+auth     [success=1 default=ignore]    pam_exec.so expose_authtok quiet /run/current-system/sw/bin/bash /run/sandbox/password.sh
+auth     requisite   pam_deny.so
+auth     required    pam_permit.so
 account  required    pam_permit.so
