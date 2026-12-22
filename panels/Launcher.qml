@@ -2287,6 +2287,7 @@ PanelBase {
   }
 
   onOpened: {
+    AppImages.refreshMtimes()
     root.abortXfade()
     root.shownEntries = root.entries.slice()
     root.prevCount = root.entries.length

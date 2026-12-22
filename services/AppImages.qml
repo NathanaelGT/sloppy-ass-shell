@@ -17,6 +17,9 @@ Singleton {
   property var queue: []
   property bool indexLoaded: false
   property bool dirty: false
+  property int listingTick: 0
+  property real resolvingMtime: 0
+  property var statMtimes: ({})
 
   FolderListModel {
     id: desktopDir
@@ -24,6 +27,7 @@ Singleton {
     folder: "file://" + root.home + "/Desktop"
     nameFilters: ["*.AppImage", "*.appimage"]
     showDirs: false
+    onDataChanged: root.listingTick++
   }
 
   FolderListModel {
@@ -32,6 +36,7 @@ Singleton {
     folder: "file://" + root.home + "/Downloads"
     nameFilters: ["*.AppImage", "*.appimage"]
     showDirs: false
+    onDataChanged: root.listingTick++
   }
 
   FolderListModel {
@@ -40,9 +45,11 @@ Singleton {
     folder: "file://" + root.home + "/Documents"
     nameFilters: ["*.AppImage", "*.appimage"]
     showDirs: false
+    onDataChanged: root.listingTick++
   }
 
   readonly property var available: {
+    root.listingTick
     const found = []
     const models = [desktopDir, downloadsDir, documentsDir]
     for (let m = 0; m < models.length; m++) {
@@ -54,7 +61,7 @@ Singleton {
           path: path,
           raw: raw,
           dir: path.substring(0, path.lastIndexOf("/")),
-          mtime: new Date(model.get(i, "fileModified")).getTime(),
+          mtime: new Date(model.get(i, "fileModified")).getTime() || 0,
           name: root.titleFrom(raw),
           detail: root.detailFrom(raw)
         })
@@ -162,17 +169,34 @@ Singleton {
   }
 
   function enqueue(path) {
-    if (!path || root.queue.indexOf(path) >= 0 || root.resolved[path] !== undefined) {
+    if (!path || !root.indexLoaded || root.queue.indexOf(path) >= 0) {
       return
     }
-    const next = root.queue.slice()
-    next.push(path)
-    root.queue = next
+    root.queue.push(path)
+    Qt.callLater(root.pump)
+  }
+
+  function mtimeOf(image) {
+    return Math.max(image.mtime, root.statMtimes[image.path] || 0)
+  }
+
+  function refreshMtimes() {
+    if (statProc.running || root.available.length === 0) {
+      return
+    }
+    statProc.command = ["stat", "-L", "-c", "%.3Y\t%n", "--"].concat(root.available.map(function (image) {
+      return image.path
+    }))
+    statProc.running = true
   }
 
   function resolveAvailable() {
     for (let i = 0; i < root.available.length; i++) {
-      root.enqueue(root.available[i].path)
+      const image = root.available[i]
+      const entry = root.resolvedFor(image.path)
+      if (entry === null || entry.mtime !== root.mtimeOf(image)) {
+        root.enqueue(image.path)
+      }
     }
   }
 
@@ -187,10 +211,12 @@ Singleton {
       }
       return
     }
-    const next = root.queue.slice()
-    const path = next.shift()
-    root.queue = next
-    resolveProc.command = ["bash", root.iconScript, path, root.iconDir, root.hashKey(path)]
+    const path = root.queue[0]
+    const image = root.available.find(function (candidate) {
+      return candidate.path === path
+    })
+    root.resolvingMtime = image ? root.mtimeOf(image) : 0
+    resolveProc.command = ["bash", root.iconScript, path, root.iconDir, root.hashKey(path + root.resolvingMtime)]
     resolveProc.running = true
   }
 
@@ -207,8 +233,6 @@ Singleton {
   onIndexLoadedChanged: if (root.indexLoaded) {
     root.resolveAvailable()
   }
-
-  onQueueChanged: Qt.callLater(root.pump)
 
   Process {
     id: readProc
@@ -252,30 +276,59 @@ Singleton {
   }
 
   Process {
+    id: statProc
+
+    running: false
+    command: []
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const next = {}
+        const lines = text.split("\n")
+        for (let i = 0; i < lines.length; i++) {
+          const tab = lines[i].indexOf("\t")
+          if (tab > 0) {
+            next[lines[i].slice(tab + 1)] = Number(lines[i].slice(0, tab).replace(/\D/, ""))
+          }
+        }
+        root.statMtimes = next
+        root.resolveAvailable()
+      }
+    }
+  }
+
+  Process {
     id: resolveProc
 
     running: false
     command: []
     stdout: StdioCollector {
       onStreamFinished: {
+        const path = root.queue[0]
         const lines = text.split("\n")
-        const source = lines.length > 1 ? lines[0].trim() : ""
-        if (source.length > 0) {
-          const destination = lines.length > 1 ? lines[1].trim() : ""
-          const name = lines.length > 2 ? lines[2].trim() : ""
-          const version = lines.length > 3 ? lines[3].trim() : ""
-          const next = {}
-          for (const key in root.resolved) {
-            next[key] = root.resolved[key]
-          }
-          next[source] = {
-            icon: destination.length > 0 ? "file://" + destination : "",
-            name: name,
-            version: version
-          }
-          root.resolved = next
-          root.dirty = true
+        const source = lines[0].trim()
+        const destination = lines.length > 1 ? lines[1].trim() : ""
+        const name = lines.length > 2 ? lines[2].trim() : ""
+        const version = lines.length > 3 ? lines[3].trim() : ""
+        const previous = root.resolvedFor(path)
+        const kept = source.length === 0 && previous !== null
+        const icon = destination.length > 0 ? "file://" + destination : ""
+        const next = {}
+        for (const key in root.resolved) {
+          next[key] = root.resolved[key]
         }
+        next[path] = {
+          icon: kept ? previous.icon : icon,
+          name: kept ? previous.name : name,
+          version: kept ? previous.version : version,
+          mtime: root.resolvingMtime
+        }
+        root.resolved = next
+        root.dirty = true
+        if (previous !== null && previous.icon.length > 0 && previous.icon !== next[path].icon) {
+          Quickshell.execDetached(["rm", "-f", previous.icon.slice("file://".length)])
+        }
+        root.queue.shift()
+        root.resolveAvailable()
         Qt.callLater(root.pump)
       }
     }
