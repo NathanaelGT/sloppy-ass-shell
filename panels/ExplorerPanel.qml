@@ -771,11 +771,10 @@ PanelBase {
     currentColumn.reveal(root.selected)
     parentColumn.reveal(root.parentIndex())
     root.refreshSearch()
-    if (currentApplied) {
-      const currentName = root.selectedEntry() ? root.selectedEntry().name : ""
-      if (currentName !== group.selectedName) {
-        root.schedulePreview()
-      }
+    const currentName = root.selectedEntry() ? root.selectedEntry().name : ""
+    const previewUnlisted = root.previewKind === "dir" && !root.cache[root.previewPath]
+    if (previewUnlisted || (currentApplied && currentName !== group.selectedName)) {
+      root.schedulePreview()
     }
     root.requestVisibleCounts()
   }
@@ -1165,7 +1164,7 @@ PanelBase {
     root.selected = root.currentEntries.length === 0 ? -1 : index
     root.pendingSelectName = ""
     const shown = root.selectedEntry()
-    if (shown && root.previewTarget === root.childPath(root.currentPath, shown.name) && root.previewStamp !== root.stampOf(shown)) {
+    if (shown && root.previewKind !== "bookmark-missing" && !root.previewMatches(shown)) {
       root.schedulePreview()
     }
     currentColumn.reveal(root.selected)
@@ -1229,6 +1228,7 @@ PanelBase {
   function resetPreview() {
     root.previewKind = ""
     root.previewTarget = ""
+    root.previewStamp = ""
     root.previewMime = ""
     root.previewLineCount = 0
     root.previewTotalLines = -1
@@ -1266,6 +1266,10 @@ PanelBase {
     previewTimer.stop()
     ExplorerPreview.discardTemp()
     root.resetPreview()
+  }
+
+  function previewMatches(entry) {
+    return root.previewTarget === root.childPath(root.currentPath, entry.name) && root.previewStamp === root.stampOf(entry)
   }
 
   function schedulePreview() {
@@ -1384,6 +1388,7 @@ PanelBase {
   function loadPreview() {
     const entry = root.selectedEntry()
     if (!entry) {
+      root.previewTarget = ""
       return
     }
     const path = root.childPath(root.currentPath, entry.name)
@@ -2983,6 +2988,12 @@ PanelBase {
     } else if (root.selected < 0) {
       root.selected = 0
     }
+    const shown = root.selectedEntry()
+    const previewMoved = shown && root.previewKind !== "bookmark-missing" && !root.previewMatches(shown)
+    const previewUnlisted = root.previewKind === "dir" && !root.cache[root.previewPath]
+    if (previewMoved || previewUnlisted) {
+      root.schedulePreview()
+    }
     currentColumn.reveal(root.selected)
     parentColumn.reveal(root.parentIndex())
     root.refreshSearch()
@@ -3852,7 +3863,10 @@ PanelBase {
     const now = Date.now()
     root.fastScroll = now - root.lastMoveAt < root.fastScrollGapMs
     root.lastMoveAt = now
-    root.schedulePreview()
+    const entry = root.selectedEntry()
+    if (!entry || !root.previewMatches(entry)) {
+      root.schedulePreview()
+    }
     preloadSettleTimer.restart()
     if (root.fastScroll && !preloadTimer.running) {
       preloadTimer.start()
