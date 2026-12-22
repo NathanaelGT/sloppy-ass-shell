@@ -82,9 +82,7 @@ PanelBase {
       }
       return
     }
-    if (!Quickshell.execDetached(action.command)) {
-      Quickshell.execDetached(["notify-send", "-a", "opencode", "-u", "critical", "opencode", "Failed to spawn " + action.label])
-    }
+    Quickshell.execDetached(action.command)
   }
 
   function moveFocus(delta) {
