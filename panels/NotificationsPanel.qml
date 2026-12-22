@@ -507,7 +507,7 @@ PanelBase {
           const members = closeTarget.members
           for (let i = 0; i < members.length; i++) {
             if (members[i].active) {
-              members[i].notification.dismiss()
+              members[i].notification.dismiss?.()
             } else {
               NotifStore.removeEntry(members[i].id)
             }
@@ -535,16 +535,17 @@ PanelBase {
         }
 
         function beginClose(actionIndex) {
-          if (actionIndex >= 0 && !closing && !root.clearing && notificationRow.lead.active) {
-            notificationRow.lead.notification.actions[actionIndex].invoke()
-            if (modelData.count > 1) {
-              return
-            }
+          const invoking = actionIndex >= 0 && !closing && !root.clearing && notificationRow.lead.active
+          const willClose = !closing && root.closingCount === 0 && !root.clearing && !(invoking && modelData.count > 1)
+          if (willClose) {
+            root.freezeModel()
           }
-          if (closing || root.closingCount > 0 || root.clearing) {
+          if (invoking) {
+            notificationRow.lead.notification.actions[actionIndex].invoke()
+          }
+          if (!willClose) {
             return
           }
-          root.freezeModel()
           closing = true
           closeDone = false
           closeTarget = modelData
