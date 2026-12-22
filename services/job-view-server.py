@@ -4,9 +4,9 @@ import itertools
 import json
 import sys
 
-from dbus_next import BusType, Variant
+from dbus_next import BusType, Message, Variant
 from dbus_next.aio import MessageBus
-from dbus_next.constants import RequestNameReply
+from dbus_next.constants import MessageType, RequestNameReply
 from dbus_next.service import ServiceInterface, method, signal
 
 ids = itertools.count(1)
@@ -22,12 +22,18 @@ def plain(data):
 
 
 class JobView(ServiceInterface):
-    def __init__(self, bus, job_id, path, app):
+    def __init__(self, bus, job_id, path, app, owner):
         super().__init__("org.kde.JobViewV3")
         self.bus = bus
         self.job_id = job_id
         self.path = path
         self.app = app
+        self.owner = owner
+
+    def end(self, error_code, error_message):
+        emit({"event": "end", "id": self.job_id, "app": self.app, "errorCode": error_code, "errorMessage": error_message})
+        self.bus.unexport(self.path, self)
+        views.pop(self.job_id, None)
 
     @method()
     def update(self, data: "a{sv}"):
@@ -35,9 +41,7 @@ class JobView(ServiceInterface):
 
     @method()
     def terminate(self, errorCode: "u", errorMessage: "s", hints: "a{sv}"):
-        emit({"event": "end", "id": self.job_id, "app": self.app, "errorCode": errorCode, "errorMessage": errorMessage})
-        self.bus.unexport(self.path, self)
-        views.pop(self.job_id, None)
+        self.end(errorCode, errorMessage)
 
     @signal()
     def suspendRequested(self):
@@ -56,12 +60,20 @@ class JobViewServer(ServiceInterface):
     def __init__(self, bus):
         super().__init__("org.kde.JobViewServerV2")
         self.bus = bus
+        self.sender = None
+
+    def on_message(self, message):
+        if message.message_type == MessageType.METHOD_CALL:
+            self.sender = message.sender
+        elif message.sender == "org.freedesktop.DBus" and message.member == "NameOwnerChanged":
+            for view in [view for view in views.values() if view.owner == message.body[0]]:
+                view.end(1, "The sending process disconnected")
 
     @method()
     def requestView(self, desktopEntry: "s", capabilities: "i", hints: "a{sv}") -> "o":
         job_id = next(ids)
         path = f"/JobViewServer/JobView_{job_id}"
-        views[job_id] = JobView(self.bus, job_id, path, desktopEntry)
+        views[job_id] = JobView(self.bus, job_id, path, desktopEntry, self.sender)
         self.bus.export(path, views[job_id])
         emit({"event": "update", "id": job_id, "app": desktopEntry, "data": plain(hints)})
         return path
@@ -82,7 +94,17 @@ class KuiServer(ServiceInterface):
 
 async def main():
     bus = await MessageBus(bus_type=BusType.SESSION).connect()
-    bus.export("/JobViewServer", JobViewServer(bus))
+    server = JobViewServer(bus)
+    bus.add_message_handler(server.on_message)
+    await bus.call(Message(
+        destination="org.freedesktop.DBus",
+        path="/org/freedesktop/DBus",
+        interface="org.freedesktop.DBus",
+        member="AddMatch",
+        signature="s",
+        body=["type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg2=''"],
+    ))
+    bus.export("/JobViewServer", server)
     bus.export("/JobViewServer", KuiServer())
     for name in ("org.kde.JobViewServer", "org.kde.kuiserver"):
         reply = await bus.request_name(name)
