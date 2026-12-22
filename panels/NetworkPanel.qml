@@ -567,6 +567,9 @@ PanelBase {
     }
   }
   function decodeLine(data) {
+    if (root.decodeMode === "") {
+      return
+    }
     const line = data.trim()
     if (line === "") {
       return
@@ -748,6 +751,10 @@ PanelBase {
     root.scanPhase = "idle"
     root.scanStatus = ""
     root.stopScan()
+    if (root.decodeMode === "paste") {
+      root.decodeMode = ""
+      decodeProc.running = false
+    }
     root.focusKeyCatcher()
     return true
   }
