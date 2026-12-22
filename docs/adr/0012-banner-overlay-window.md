@@ -54,7 +54,9 @@ throughout.
 The bar window keeps its constant `bannerMaxExpand` headroom on eDP-1 only —
 the bell-area lobe extends with the expansion and the bar window clips at its
 surface height; bars on other screens never draw the lobe and are
-`barThickness + shadowPad` tall. Its mask loses the banner region and stays strip-only;
+`barThickness + shadowPad` tall. The bar's multisampled `visual` layer takes the
+headroom only while a banner is up. The mask loses the banner region and stays
+strip-only;
 `shotBar`/`barRect` are unchanged. The banner
 registers under the same `"banner"` test key from its own window (window-local
 coordinates equal screen coordinates), so `bannerShot`/`panelRect` seams are

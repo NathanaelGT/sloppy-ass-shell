@@ -192,7 +192,7 @@ PanelWindow {
     id: visual
     x: 0
     width: screen.width
-    height: Theme.barThickness + Theme.shadowPad + (root.laptop ? Theme.bannerMaxExpand : 0)
+    height: Theme.barThickness + Theme.shadowPad + (root.laptop && Notifs.bannerVisible ? Theme.bannerMaxExpand : 0)
     y: root.shown ? 0 : root.hiddenY
     layer.enabled: true
     layer.samples: 4
