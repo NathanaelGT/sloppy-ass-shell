@@ -51,9 +51,10 @@ covers only the compact summary strip and the expanded detail area — bell
 clicks fall through to the bar window, keeping the bell interactive
 throughout.
 
-The bar window keeps its constant `bannerMaxExpand` headroom — the bell-area
-lobe extends with the expansion and the bar window clips at its surface
-height — but its mask loses the banner region and stays strip-only;
+The bar window keeps its constant `bannerMaxExpand` headroom on eDP-1 only —
+the bell-area lobe extends with the expansion and the bar window clips at its
+surface height; bars on other screens never draw the lobe and are
+`barThickness + shadowPad` tall. Its mask loses the banner region and stays strip-only;
 `shotBar`/`barRect` are unchanged. The banner
 registers under the same `"banner"` test key from its own window (window-local
 coordinates equal screen coordinates), so `bannerShot`/`panelRect` seams are
@@ -81,7 +82,7 @@ unchanged except that `bannerMetrics` (the test seam) no longer reports
   widgets) while the clock-side lobe lives in the banner window; the two meet
   at the bell's right edge and must be kept geometry-consistent through the
   `Panels.bannerBell` channel.
-- Both the bar window and the banner window keep constant
+- On eDP-1 both the bar window and the banner window keep constant
   `bannerMaxExpand` headroom: the bar window because `bannerLobe` extends
   with the expansion, the banner window because it maps per arrival at full
   size.

@@ -17,7 +17,7 @@ PanelWindow {
     left: true
     right: true
   }
-  implicitHeight: Theme.barThickness + Theme.shadowPad + Theme.bannerMaxExpand
+  implicitHeight: Theme.barThickness + Theme.shadowPad + (laptop ? Theme.bannerMaxExpand : 0)
 
   readonly property bool laptop: screen.name === "eDP-1"
   readonly property int edgeMargin: laptop ? 0 : Theme.barMargin
@@ -192,7 +192,7 @@ PanelWindow {
     id: visual
     x: 0
     width: screen.width
-    height: Theme.barThickness + Theme.shadowPad + Theme.bannerMaxExpand
+    height: Theme.barThickness + Theme.shadowPad + (root.laptop ? Theme.bannerMaxExpand : 0)
     y: root.shown ? 0 : root.hiddenY
     layer.enabled: true
     layer.samples: 4
