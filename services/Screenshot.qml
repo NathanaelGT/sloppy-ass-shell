@@ -38,7 +38,7 @@ Singleton {
   }
 
   function annotate() {
-    run("f=$(ls -t " + directory + "/*.png 2>/dev/null | head -1); [ -n \"$f\" ] && satty --filename \"$f\" --output-filename \"$f\" --copy-command wl-copy --early-exit")
+    Hypr.launch(["bash", "-lc", "f=$(ls -t " + directory + "/*.png 2>/dev/null | head -1); [ -n \"$f\" ] && satty --filename \"$f\" --output-filename \"$f\" --copy-command wl-copy --early-exit"], "")
   }
 
   function run(script) {
