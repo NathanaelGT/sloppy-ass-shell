@@ -29,7 +29,7 @@ Item {
   readonly property int textGap: Math.round(8 * Theme.scale)
   readonly property int iconSize: Math.round(16 * Theme.scale)
   readonly property bool hasIcon: !root.separator && entry.icon !== ""
-  readonly property string displayText: root.separator ? "" : String(entry.text).replace(/&(.)/g, "$1")
+  readonly property string displayText: root.separator ? "" : String(entry.text).replace(/&(\S)/g, "$1")
 
   width: parent.width
   height: root.separator ? Math.round(9 * Theme.scale) : root.rowH
