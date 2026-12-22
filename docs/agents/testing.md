@@ -1,5 +1,8 @@
 # Testing with the driver
 
+Use these seams in the sandbox first (`docs/agents/sandbox.md`), where `q` calls
+them and nothing needs announcing. The warnings below apply to the real desktop.
+
 Per-panel seam reference. The general rules — screens, announce-first for
 audible/destructive actions, reload discipline, snapshot/restore, the
 input-injection fallback — live in `AGENTS.md`.

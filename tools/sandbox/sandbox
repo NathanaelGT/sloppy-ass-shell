@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+here=$(dirname "$(readlink -f "$0")")
+repo=$(readlink -f "$here/../..")
+root=/tmp/agent/quickshell/sandbox
+deps=${XDG_CACHE_HOME:-$HOME/.cache}/quickshell-sandbox/deps
+uid=$(id -u)
+
+usage() {
+  cat <<'EOF'
+sandbox start [-n NAME] [--ref REF | --tree DIR] [--show DIR] [--minutes N]
+sandbox run [-n NAME] 'COMMANDS' | FILE
+sandbox restart [-n NAME]
+sandbox log [-n NAME]
+sandbox stop [-n NAME | --all]
+sandbox list
+sandbox smoke [--ref REF | --tree DIR]
+sandbox compare REF 'COMMANDS' | FILE
+
+Guide: docs/agents/sandbox.md
+EOF
+}
+
+die() {
+  echo "sandbox: $*" >&2
+  exit 1
+}
+
+ensure_deps() {
+  if [[ ! -e $deps/bin/labwc || $here/deps.nix -nt $deps.stamp ]]; then
+    mkdir -p "${deps%/*}"
+    nix build --impure --file "$here/deps.nix" --out-link "$deps" >&2 || die "could not build the dependencies"
+    touch "$deps.stamp"
+  fi
+}
+
+passed_environment=(
+  GIO_EXTRA_MODULES GTK_PATH HOME LANG LC_TIME LOCALE_ARCHIVE LOGNAME NIX_PROFILES PATH
+  QT_PLUGIN_PATH QT_QPA_PLATFORMTHEME SHELL TERMINFO_DIRS TZ TZDIR USER XCURSOR_PATH
+  XDG_CONFIG_DIRS XDG_DATA_DIRS __NIXOS_SET_ENVIRONMENT_DONE
+)
+home_paths=(
+  .config/Kvantum .config/fontconfig .config/gtk-3.0 .config/gtk-4.0 .config/hypr .config/kitty
+  .config/qt5ct .config/qt6ct .config/satty .icons .local/share/applications .local/share/fonts
+  .local/share/icons .local/share/mime .local/share/themes .local/state/nix .local/state/quickshell
+)
+
+close_descriptors() {
+  local path fd
+  for path in /proc/self/fd/*; do
+    fd=${path##*/}
+    if ((fd > 2)); then
+      eval "exec $fd>&-"
+    fi
+  done
+}
+
+no_more() {
+  (($# == 0)) || die "unexpected argument: $1"
+}
+
+init_pid() {
+  jq -r '."child-pid" // empty' "$root/$1/info" 2>/dev/null
+}
+
+running() {
+  local pid
+  pid=$(init_pid "$1")
+  [[ -n $pid ]] && grep -qszxF "$root/$1/box" "/proc/$pid/cmdline"
+}
+
+kill_one() {
+  local pid
+  if running "$1"; then
+    pid=$(init_pid "$1")
+    kill -9 "$pid"
+    while [[ -d /proc/$pid ]]; do
+      sleep 0.05
+    done
+  fi
+}
+
+stop_one() {
+  local dir=$root/$1
+  kill_one "$1"
+  if [[ -d $dir ]]; then
+    chmod -R u+w "$dir" && rm -rf "$dir"
+  fi
+}
+
+amd_node() {
+  local node
+  for node in /sys/class/drm/renderD*; do
+    if [[ $(basename "$(readlink "$node/device/driver")") == amdgpu ]]; then
+      echo "/dev/dri/${node##*/}"
+      return
+    fi
+  done
+}
+
+start() {
+  local tree=$repo ref="" show="" minutes=120 dir lock node path tool variable runtime=/run/user/$uid home=$HOME
+  local environment=() shown=() stand_ins=()
+  while (($#)); do
+    case $1 in
+      --ref) ref=$2 ;;
+      --tree) tree=$(readlink -f "$2") ;;
+      --show) show=$(readlink -f "$2") ;;
+      --minutes) minutes=$2 ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift 2
+  done
+  dir=$root/$name
+  mkdir -p "$root"
+  exec {lock}>"$root/$name.lock"
+  flock -n "$lock" || die "$name is being started"
+  running "$name" && die "$name is already running"
+  ensure_deps
+  stop_one "$name"
+  mkdir -p "$dir/box/out"
+  if [[ -n $ref ]]; then
+    tree=$dir/tree
+    mkdir "$tree"
+    git -C "$repo" archive "$ref" | tar -x -C "$tree" || die "cannot export $ref"
+  fi
+  [[ -f $tree/shell.qml ]] || die "$tree has no shell.qml"
+  node=$(amd_node)
+  [[ -n $node ]] || die "no AMD render node"
+  awk '$8 ~ /^\// {print $8}' /proc/net/unix | sort -u >"$dir/host-sockets"
+  for variable in "${passed_environment[@]}"; do
+    [[ -v $variable ]] && environment+=("$variable=${!variable}")
+  done
+  for path in "${home_paths[@]}"; do
+    [[ -d $home/$path ]] && shown+=(--overlay-src "$home/$path" --tmp-overlay "$home/$path")
+  done
+  if [[ -n $show ]]; then
+    shown+=(--ro-bind "$show" "$show")
+  fi
+  for tool in hyprshutdown systemctl; do
+    stand_ins+=(--ro-bind "$here/stand-in.sh" "$(readlink -f "$(command -v "$tool")")")
+  done
+
+  (
+    close_descriptors
+    exec env -i "${environment[@]}" setsid nohup "$deps/bin/bwrap" \
+      --unshare-ipc --unshare-net --unshare-pid --unshare-uts --new-session --info-fd 3 \
+      --ro-bind /nix /nix --ro-bind /etc /etc --ro-bind /sys /sys --ro-bind /usr /usr --ro-bind /bin /bin \
+      --ro-bind-try /lib64 /lib64 --dir /var --proc /proc --dev /dev --dev-bind "$node" "$node" \
+      --tmpfs /run --dir /run/dbus --perms 0700 --dir "$runtime" --ro-bind /run/udev /run/udev \
+      --symlink "$(readlink /run/booted-system)" /run/booted-system \
+      --symlink "$(readlink /run/current-system)" /run/current-system \
+      --symlink "$(readlink /run/opengl-driver)" /run/opengl-driver \
+      --tmpfs /tmp --tmpfs /nix/var/nix/daemon-socket --tmpfs "$home" "${shown[@]}" \
+      --bind "$dir/box" "$dir/box" --ro-bind "$here" /run/sandbox \
+      --ro-bind "$dir/host-sockets" /run/host-sockets \
+      --ro-bind "$tree" "$home/.config/quickshell" \
+      --ro-bind "$here/pam.d" "$home/.config/quickshell/pam.d" \
+      "${stand_ins[@]}" --remount-ro / \
+      --setenv DBUS_SESSION_BUS_ADDRESS "unix:path=$runtime/bus" --setenv XDG_RUNTIME_DIR "$runtime" \
+      --setenv HYPRLAND_NO_SD_NOTIFY 1 --setenv HYPRLAND_NO_SD_VARS 1 \
+      --setenv __EGL_VENDOR_LIBRARY_FILENAMES /run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json \
+      --setenv __GLX_VENDOR_LIBRARY_NAME mesa --setenv __NV_PRIME_RENDER_OFFLOAD 0 \
+      --setenv SANDBOX "$dir/box" --setenv SANDBOX_DEPS "$(readlink -f "$deps")" --setenv SANDBOX_NODE "$node" \
+      --setenv SANDBOX_SECONDS "$((minutes * 60))" \
+      bash /run/sandbox/boot.sh >"$dir/boot.log" 2>&1 3>"$dir/info" </dev/null
+  ) &
+
+  for _ in {1..200}; do
+    if [[ -e $dir/box/ready ]]; then
+      echo "$name: ready"
+      exec {lock}>&-
+      return
+    fi
+    if [[ -e $dir/box/failed ]]; then
+      break
+    fi
+    sleep 0.1
+  done
+  tail -n 20 "$dir/boot.log" >&2
+  stop_one "$name"
+  die "$name did not start"
+}
+
+run() {
+  local script=$1
+  running "$name" || die "$name is not running"
+  if [[ -f $script ]]; then
+    script=$(<"$script")
+  fi
+  (
+    close_descriptors
+    exec env -i PATH="$PATH" setsid -f -w nsenter -t "$(init_pid "$name")" -U --preserve-credentials -m -n -p -i -u -r -w \
+      bash -c 'source "$1/env"; source /run/sandbox/lib.sh; cd; eval "$2"' sandbox "$root/$name/box" "$script"
+  ) </dev/null 2>&1 | cat
+  return "${PIPESTATUS[0]}"
+}
+
+keep_results() {
+  kill_one "$name"
+  mkdir -p "$1"
+  find -P "$root/$name/box/out" "$root/$name/box/shell.log" -maxdepth 1 -type f -exec cp -P -t "$1" {} +
+}
+
+stop_on_exit() {
+  trap 'stop_one "$name"' EXIT
+  trap 'exit 130' INT TERM
+}
+
+smoke_half() {
+  local code evidence=/tmp/agent/quickshell/sandbox-smoke-$$/$1
+  name=smoke-$1-$$
+  stop_on_exit
+  start "${@:2}" || return 1
+  run "run_checks /run/sandbox/smoke/$1.sh"
+  code=$?
+  if ((code)); then
+    keep_results "$evidence"
+    echo "evidence: $evidence"
+  fi
+  return "$code"
+}
+
+smoke() {
+  local code=0 half pids=()
+  ensure_deps
+  for half in behaviour panels; do
+    (smoke_half "$half" "$@") &
+    pids+=($!)
+  done
+  for half in "${pids[@]}"; do
+    wait "$half" || code=1
+  done
+  return "$code"
+}
+
+compare() {
+  local ref=$1 script=$2 results=/tmp/agent/quickshell/sandbox-compare-$$ side shot largest pids=() code=0
+  ensure_deps
+  mkdir -p "$results"
+  for side in old new; do
+    (
+      name=compare-$side-$$
+      stop_on_exit
+      if [[ $side == old ]]; then
+        start --ref "$ref"
+      else
+        start
+      fi
+      run "$script" >"$results/$side.txt"
+      echo "exit code $?" >>"$results/$side.txt"
+      keep_results "$results/$side"
+    ) &
+    pids+=($!)
+  done
+  for side in "${pids[@]}"; do
+    wait "$side" || die "a side did not finish: $results"
+  done
+  tail -qn 1 "$results/old.txt" "$results/new.txt" | grep -vx "exit code 0" && code=1
+  if diff "$results/old.txt" "$results/new.txt" >"$results/output.diff"; then
+    echo "output: same"
+  else
+    echo "output: different"
+    cat "$results/output.diff"
+    code=1
+  fi
+  for shot in "$results"/new/*.png; do
+    [[ -f $shot ]] || continue
+    largest=$("$deps/bin/magick" "$results/old/${shot##*/}" "$shot" -compose difference -composite -format '%[fx:round(maxima*255)]' info:)
+    echo "${shot##*/}: largest colour difference $largest of 255"
+  done
+  echo "results: $results"
+  return "$code"
+}
+
+name=default
+command=${1:-}
+[[ $# -gt 0 ]] && shift
+if [[ ${1:-} == -n ]]; then
+  [[ ${2:-} =~ ^[a-z0-9-]+$ ]] || die "names use a-z, 0-9 and -"
+  name=$2
+  shift 2
+fi
+
+case $command in
+  start) start "$@" ;;
+  run) run "${1:?commands or a file}" ;;
+  restart)
+    no_more "$@"
+    run restart_shell
+    ;;
+  log)
+    no_more "$@"
+    run 'cat "$SANDBOX/shell.log"'
+    ;;
+  stop)
+    if [[ $* == --all ]]; then
+      for dir in "$root"/*/; do
+        [[ -d $dir ]] && stop_one "$(basename "$dir")"
+      done
+    else
+      no_more "$@"
+      stop_one "$name"
+    fi
+    ;;
+  list)
+    for dir in "$root"/*/; do
+      name=$(basename "$dir")
+      running "$name" && echo "$name"
+    done
+    true
+    ;;
+  smoke) smoke "$@" ;;
+  compare) compare "${1:?git ref}" "${2:?commands or a file}" ;;
+  *) usage ;;
+esac

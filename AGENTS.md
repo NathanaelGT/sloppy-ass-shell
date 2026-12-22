@@ -2,8 +2,23 @@
 
 Hand-written Quickshell 0.3.2 config. NixOS, Hyprland, Catppuccin Mocha, `Theme.scale = 1.25`.
 
-## Testing with me
+## Testing
 
+- Test in the sandbox: `tools/sandbox/sandbox`, guide in `docs/agents/sandbox.md`. Use the real
+  desktop only for what that guide lists under "What needs the real desktop", and for one short
+  final check of a finished change.
+- Nothing done inside the sandbox needs permission or a notification beforehand, including mouse,
+  typing, sound, lock, device changes and the power menu. Never send the user a notification about
+  sandbox testing. The ask and announce rules below are for the real desktop only.
+- Run `tools/sandbox/sandbox smoke` before finishing any change to the shell.
+
+## Testing on the real desktop
+
+- The short final check needs no permission: reload, open a panel through the test driver, take a
+  screenshot, read the log.
+- Ask first, and wait for the answer, before anything that moves the cursor, types, makes sound,
+  takes focus, or changes a device or connection. Then announce it with
+  `quickshell ipc call notify send <body> normal` and wait 2 s before doing it.
 - Test on **eDP-1** unless told otherwise, and do not move testing to another monitor unless the
   task needs it. The user works on HDMI-A-1, so eDP-1 testing does not disturb them; panel
   instances are per-screen. Look at a `grim` capture; never assert a visual result
@@ -16,12 +31,13 @@ Hand-written Quickshell 0.3.2 config. NixOS, Hyprland, Catppuccin Mocha, `Theme.
 - Real actions to treat carefully — announce first (`quickshell ipc call notify send <body>
   <urgency>`, urgency `low`/`normal`/`critical`, empty = `normal`) and snapshot/restore what they
   touch: `routeStream`, wifi join/forget, process kills, lock engages, idle Dim/DPMS/Lock.
-  Power menu: NO testing, NO driver seams — rows 2-4 are lock&suspend/reboot/shutdown and a
-  completed hold executes for real; the user tests it manually. Never arm an idle lock timeout
+  Power menu: NO testing here, NO driver seams — rows 2-4 are lock&suspend/reboot/shutdown and a
+  completed hold executes for real; test it in the sandbox only. Never arm an idle lock timeout
   you cannot beat; while the session is locked, `shell reload` and `test reloadNow` are REFUSED,
   so never leave watch reloads enabled around a lock test.
 - Fall back to input injection (`ydotool`, `wtype`, `dotool`; `/dev/uinput` is writable) only for
-  interactions the driver does not cover, and only after notifying the user 2 s beforehand
+  interactions neither the sandbox nor the driver covers, and only after asking the user and
+  notifying them 2 s beforehand
   (`notify send "about to move the cursor" normal` then sleep 2). The toast closes the focused
   panel (focus steal, 5 s lifetime), so wait it out and reopen the panel before interacting.
   Prefer `dotool` (`ydotoold` is broken here); `mousemove X Y` is RELATIVE (deltas), aim with
