@@ -63,6 +63,10 @@ Rectangle {
           if (!root.panel || root.panel.scanFrame === "" || previewHost.backDecoding) {
             return
           }
+          if (root.panel.scanFrame === (previewHost.frontIsA ? previewHost.bufB : previewHost.bufA)) {
+            previewHost.frontIsA = !previewHost.frontIsA
+            return
+          }
           previewHost.backDecoding = true
           if (previewHost.frontIsA) {
             previewHost.bufB = root.panel.scanFrame
