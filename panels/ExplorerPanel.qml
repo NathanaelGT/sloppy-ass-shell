@@ -4304,6 +4304,7 @@ PanelBase {
           busy: root.loadingParent && root.slowParent
           emptyText: ""
           clickable: true
+          basePath: root.parentOf(root.currentPath)
           onRowClicked: index => root.clickParentRow(index)
         }
 
@@ -4383,6 +4384,7 @@ PanelBase {
             busy: root.loadingPreview && root.slowPreview
             emptyText: ""
             clickable: true
+            basePath: root.previewPath
             onRowClicked: index => root.clickPreviewRow(index)
             onRowHovered: index => root.hoverRow(root.previewPath, root.previewEntries[index])
           }
