@@ -2294,6 +2294,7 @@ PanelBase {
     root.initParams()
     root.focusTarget = "term"
     selectedIndex = 0
+    list.resetLayout()
     scrollToTop()
     searchInput.forceActiveFocus()
     root.iconRefreshTick += 1
