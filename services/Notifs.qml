@@ -22,6 +22,7 @@ Singleton {
 
   property string bannerPhase: "hidden"
   property var bannerSelected: null
+  property var bannerLatest: null
   property real bannerRemaining: 0
   property real bannerCompactRemaining: 0
   property real bannerRetreatRemaining: 0
@@ -146,9 +147,9 @@ Singleton {
 
   function setBannerHover(hovered) {
     root.bannerHover = hovered
-    const group = root.bannerGroup
-    for (let i = 0; i < group.length; i++) {
-      group[i].hoverPause = hovered
+    const targets = hovered ? root.bannerGroup : root.records
+    for (let i = 0; i < targets.length; i++) {
+      targets[i].hoverPause = hovered
     }
   }
 
@@ -212,7 +213,7 @@ Singleton {
     root.bannerDeferred = false
     root.bannerReplayPending = false
     root.bannerManual = false
-    root.bannerSelected = root.bannerGroup[0]
+    root.bannerSelected = root.bannerGroup.indexOf(root.bannerLatest) !== -1 ? root.bannerLatest : root.bannerGroup[0]
     root.bannerPhase = "expanded"
     root.bannerCompactRemaining = 0
     root.bannerRemaining = root.bannerSession
@@ -227,6 +228,7 @@ Singleton {
     if (root.locked) {
       return
     }
+    root.bannerLatest = record
     if (root.bannerSuppressed()) {
       if (root.panelIsNotifications()) {
         root.bannerAcknowledged = true
@@ -459,18 +461,48 @@ Singleton {
     }
   }
 
-  function refreshSnapshot(n) {
-    const record = root.findRecord(n)
-    if (!record) {
+  function stageImage(record) {
+    const img = root.localImagePath(record.snap.image)
+    if (img === "") {
       return
     }
-    const snap = root.snapshotFor(n, record.snap.ts)
+    if (record.imageTmp === "") {
+      root.imageSeq += 1
+      record.imageTmp = root.imageTmpDir + "/" + root.imageSeq + ".img"
+    }
+    NotifStore.stageImage(img, record.imageTmp)
+  }
+
+  function refreshSnapshot(record) {
+    record.updatePending = false
+    const snap = root.snapshotFor(record.n, record.snap.ts)
     if (record.avatarTmp !== "" && snap.avatarKey !== record.snap.avatarKey) {
       Quickshell.execDetached(["rm", "-f", record.avatarTmp])
       record.avatarTmp = ""
     }
+    if (record.imageTmp !== "" && snap.image !== record.snap.image) {
+      NotifStore.run(["rm", "-f", record.imageTmp])
+      record.imageTmp = ""
+    }
     record.snap = snap
+    root.stageImage(record)
     root.bannerRevision += 1
+  }
+
+  function updateRecord(record) {
+    if (!record.updatePending) {
+      return
+    }
+    const n = record.n
+    const wasCritical = record.snap.urgency === NotificationUrgency.Critical
+    root.refreshSnapshot(record)
+    record.remaining = root.timeoutFor(n)
+    record.sticky = root.stickyOf(n)
+    root.reconcileBanner()
+    if (!wasCritical && n.urgency === NotificationUrgency.Critical && root.shouldToast(n)) {
+      root.playChime(n)
+      root.presentArrival(record)
+    }
   }
 
   function arrive(n) {
@@ -482,29 +514,8 @@ Singleton {
   }
 
   function arriveInner(n) {
-    const existing = root.findRecord(n)
-    if (existing) {
-      existing.remaining = root.timeoutFor(n)
-      existing.sticky = existing.sticky || root.stickyOf(n)
-      root.refreshSnapshot(n)
-      if (!n.lastGeneration && root.shouldToast(n) && !root.bannerSuppressed()) {
-        root.presentArrival(existing)
-      }
-      return
-    }
     n.tracked = true
-    let staged = ""
-    const img = root.localImagePath(n.image)
-    if (img !== "") {
-      root.imageSeq += 1
-      staged = root.imageTmpDir + "/" + root.imageSeq + ".img"
-      NotifStore.stageImage(img, staged)
-    }
     n.closed.connect(reason => root.closed(n, reason))
-    n.summaryChanged.connect(() => root.refreshSnapshot(n))
-    n.bodyChanged.connect(() => root.refreshSnapshot(n))
-    n.actionsChanged.connect(() => root.refreshSnapshot(n))
-    n.imageChanged.connect(() => root.refreshSnapshot(n))
     const timestamps = JSON.parse(persisted.timestamps)
     const ts = (n.lastGeneration && timestamps[n.id]) || Math.floor(Date.now() / 1000)
     timestamps[n.id] = ts
@@ -515,10 +526,20 @@ Singleton {
       remaining: root.locked ? 0 : root.timeoutFor(n),
       sticky: root.stickyOf(n),
       hoverPause: false,
-      imageTmp: staged,
+      imageTmp: "",
       avatarTmp: "",
       avatarSource: "",
+      updatePending: false,
       snap: snap
+    }
+    root.stageImage(record)
+    const update = () => root.updateRecord(record)
+    const queueUpdate = () => {
+      record.updatePending = true
+      Qt.callLater(update)
+    }
+    for (const changed of [n.summaryChanged, n.bodyChanged, n.actionsChanged, n.imageChanged, n.appNameChanged, n.appIconChanged, n.expireTimeoutChanged, n.hintsChanged]) {
+      changed.connect(queueUpdate)
     }
     root.records = root.records.concat([record])
     if (root.locked) {
@@ -541,6 +562,9 @@ Singleton {
     if (!r) {
       return
     }
+    if (r.updatePending) {
+      root.refreshSnapshot(r)
+    }
     root.records = root.records.filter(x => x.n !== n)
     const timestamps = {}
     for (const record of root.records) {
@@ -548,7 +572,7 @@ Singleton {
     }
     persisted.timestamps = JSON.stringify(timestamps)
     if (r.snap.transient) {
-      Quickshell.execDetached(["rm", "-f", r.imageTmp, r.avatarTmp].filter(p => p && p.length > 0))
+      NotifStore.run(["rm", "-f", r.imageTmp, r.avatarTmp].filter(p => p && p.length > 0))
       return
     }
     NotifStore.record({

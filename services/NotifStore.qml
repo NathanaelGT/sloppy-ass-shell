@@ -225,6 +225,9 @@ Singleton {
   }
 
   function stageImage(src, dst) {
+    if (root.queue.some(job => job.argv[0] === "cp" && job.argv[3] === dst)) {
+      return
+    }
     run(["cp", "-f", src, dst])
   }
 

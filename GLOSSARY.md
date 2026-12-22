@@ -300,7 +300,8 @@ _Avoid_: disable lock, lock off, lock hold
 **Chime**:
 The arrival sound. Plays on every arrival not muted by DND (Critical
 excepted) or Locked — even when the Banner is suppressed by an open
-panel. Honors a sender-requested sound, else falls back by urgency.
+panel. An update that raises a notification to Critical also plays it,
+unless Locked. Honors a sender-requested sound, else falls back by urgency.
 
 ## Wi-Fi
 

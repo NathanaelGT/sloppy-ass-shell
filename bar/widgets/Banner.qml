@@ -839,7 +839,7 @@ Item {
             width: Math.round(19 * Theme.scale)
             height: width
             sourceSize: Qt.size(width, height)
-            source: Quickshell.iconPath(AppIcons.forNotification(rowItem.modelData.snap.appIcon, rowItem.modelData.snap.desktopEntry, rowItem.modelData.snap.appName), "dialog-information")
+            source: Quickshell.iconPath(AppIcons.forNotification(rowItem.modelData.n.appIcon, rowItem.modelData.n.desktopEntry, rowItem.modelData.n.appName), "dialog-information")
           }
 
           Column {
@@ -852,7 +852,7 @@ Item {
 
             Text {
               width: parent.width
-              text: rowItem.modelData.snap.appName
+              text: rowItem.modelData.n.appName
               color: Theme.subtext
               font.family: Theme.fontFamily
               font.pixelSize: Theme.fontSizeSmall
@@ -861,7 +861,7 @@ Item {
 
             Text {
               width: parent.width
-              text: rowItem.modelData.snap.summary
+              text: rowItem.modelData.n.summary
               color: Theme.text
               font.family: Theme.fontFamily
               font.pixelSize: Theme.fontSizeSmall
