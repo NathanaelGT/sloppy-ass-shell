@@ -1386,14 +1386,6 @@ ShellRoot {
       })
     }
 
-    function musicSocket(path: string): bool {
-      if (!TestDriver.active) {
-        return false
-      }
-      Mpd.setSocket(path)
-      return true
-    }
-
     function musicCmd(cmd: string): string {
       if (!TestDriver.active) {
         return "inactive"
@@ -1419,18 +1411,10 @@ ShellRoot {
         Mpd.setRandomWeighted(!Mpd.weightedRandom)
       } else if (base === "refresh") {
         Mpd.refresh()
-      } else if (base.startsWith("play ")) {
-        Mpd.playIndex(parseInt(base.slice(5)), screen)
       } else if (base.startsWith("seek ")) {
         Mpd.seek(parseFloat(base.slice(5)))
       } else if (base.startsWith("volume ")) {
         Mpd.setVolume(parseFloat(base.slice(7)))
-      } else if (base.startsWith("repeat ")) {
-        Mpd.setRepeat(base.slice(7) === "on")
-      } else if (base.startsWith("random ")) {
-        Mpd.setRandom(base.slice(7) === "on")
-      } else if (base.startsWith("single ")) {
-        Mpd.setSingle(base.slice(7) === "on")
       } else {
         return "unknown"
       }
