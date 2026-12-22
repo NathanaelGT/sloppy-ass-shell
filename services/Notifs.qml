@@ -463,7 +463,12 @@ Singleton {
     if (!record) {
       return
     }
-    record.snap = root.snapshotFor(n, record.snap.ts)
+    const snap = root.snapshotFor(n, record.snap.ts)
+    if (record.avatarTmp !== "" && snap.avatarKey !== record.snap.avatarKey) {
+      Quickshell.execDetached(["rm", "-f", record.avatarTmp])
+      record.avatarTmp = ""
+    }
+    record.snap = snap
     root.bannerRevision += 1
   }
 
@@ -498,6 +503,7 @@ Singleton {
     n.summaryChanged.connect(() => root.refreshSnapshot(n))
     n.bodyChanged.connect(() => root.refreshSnapshot(n))
     n.actionsChanged.connect(() => root.refreshSnapshot(n))
+    n.imageChanged.connect(() => root.refreshSnapshot(n))
     const snap = root.snapshotFor(n, Math.floor(Date.now() / 1000))
     const record = {
       n: n,
@@ -506,6 +512,7 @@ Singleton {
       hoverPause: false,
       imageTmp: staged,
       avatarTmp: "",
+      avatarSource: "",
       snap: snap
     }
     root.records = root.records.concat([record])
@@ -584,7 +591,8 @@ Singleton {
   function captureAvatar(n, item) {
     const key = root.avatarKeyOf(n)
     const existing = root.findRecord(n)
-    if (key === "" || (existing && existing.avatarTmp !== "")) {
+    const source = String(item.source)
+    if (key === "" || source !== String(n.image) || (existing && existing.avatarTmp !== "" && existing.avatarSource === source)) {
       return
     }
     root.imageSeq += 1
@@ -594,8 +602,12 @@ Singleton {
         return
       }
       const entry = root.findRecord(n)
-      if (entry) {
+      if (entry && root.avatarKeyOf(n) === key && String(item.source) === source) {
+        if (entry.avatarTmp !== "") {
+          Quickshell.execDetached(["rm", "-f", entry.avatarTmp])
+        }
         entry.avatarTmp = path
+        entry.avatarSource = source
       } else {
         Quickshell.execDetached(["rm", "-f", path])
       }

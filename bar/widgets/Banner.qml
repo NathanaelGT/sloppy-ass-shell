@@ -709,8 +709,7 @@ Item {
               if (status !== Image.Ready || root.displayed === null || !root.displayed.n) {
                 return
               }
-              const key = Notifs.avatarKeyOf(root.displayed.n)
-              if (key !== "" && !NotifStore.hasAvatar(key)) {
+              if (Notifs.avatarKeyOf(root.displayed.n) !== "") {
                 captureDelay.restart()
               }
             }

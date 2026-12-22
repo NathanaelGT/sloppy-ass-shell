@@ -122,14 +122,14 @@ Singleton {
     const cutoff = "strftime('%s','now') - " + retentionDays * 86400
     const init = "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, app_name TEXT, app_icon TEXT, desktop_entry TEXT, summary TEXT, body TEXT, urgency INTEGER DEFAULT 1, actions TEXT, transient INTEGER DEFAULT 0, deleted_at INTEGER, image BLOB); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE IF NOT EXISTS avatars (key TEXT PRIMARY KEY, image BLOB NOT NULL, updated_at INTEGER NOT NULL); DELETE FROM notifications WHERE ts < " + cutoff + "; DELETE FROM avatars WHERE key NOT IN (SELECT app_name || char(31) || summary FROM notifications WHERE deleted_at IS NULL AND app_name IS NOT NULL AND summary IS NOT NULL);"
     run([sqlite, dbPath, init], code => {
-      run([sqlite, "-json", dbPath, "SELECT key FROM avatars"], (c0, out0) => {
+      run([sqlite, "-json", dbPath, "SELECT key,updated_at FROM avatars"], (c0, out0) => {
         const keys = {}
         if (c0 === 0 && out0.trim().length > 0) {
           try {
             const rows = JSON.parse(out0)
             for (let i = 0; i < rows.length; i++) {
               if (rows[i].key) {
-                keys[rows[i].key] = true
+                keys[rows[i].key] = rows[i].updated_at
               }
             }
           } catch (e) {}
@@ -235,7 +235,7 @@ Singleton {
     const avatarTmp = entry.avatarTmp || ""
 
     const insertNotification = () => {
-      const avatarReady = key !== "" && root.avatarKeys[key] === true
+      const avatarReady = key !== "" && root.avatarKeys[key] !== undefined
       const img = avatarReady || !entry.imageTmp ? "NULL" : blobExpr(entry.imageTmp)
       const delCol = seq <= root.clearCutoffSeq ? ",deleted_at" : ""
       const delVal = seq <= root.clearCutoffSeq ? "," + root.clearStamp : ""
@@ -276,15 +276,15 @@ Singleton {
       })
     }
 
-    if (key !== "" && avatarTmp !== "" && root.avatarKeys[key] !== true) {
-      const avatarSql = "INSERT INTO avatars (key,image,updated_at) SELECT " + sqlText(key) + "," + blobExpr(avatarTmp) + "," + Math.floor(Date.now() / 1000) + " WHERE NOT EXISTS (SELECT 1 FROM avatars WHERE key=" + sqlText(key) + ")"
-      run([sqlite, dbPath, avatarSql], code => {
+    if (key !== "" && avatarTmp !== "") {
+      const avatarSql = "INSERT INTO avatars (key,image,updated_at) VALUES (" + sqlText(key) + "," + blobExpr(avatarTmp) + "," + Math.round(entry.ts) + ") ON CONFLICT(key) DO UPDATE SET image=excluded.image,updated_at=excluded.updated_at WHERE excluded.updated_at >= avatars.updated_at RETURNING updated_at"
+      run([sqlite, dbPath, avatarSql], (code, out) => {
         if (avatarTmp) {
           Quickshell.execDetached(["rm", "-f", avatarTmp])
         }
-        if (code === 0) {
+        if (code === 0 && out.trim().length > 0) {
           const upd = Object.assign({}, root.avatarKeys)
-          upd[key] = true
+          upd[key] = Math.round(entry.ts)
           root.avatarKeys = upd
         }
         insertNotification()
@@ -357,7 +357,8 @@ Singleton {
   }
 
   function avatarPathFor(entry) {
-    return root.imageTmpDir + "/avatar-" + keyHash(chatKeyOf(entry)) + ".png"
+    const key = chatKeyOf(entry)
+    return root.imageTmpDir + "/avatar-" + keyHash(key) + "-" + root.avatarKeys[key] + ".png"
   }
 
   function keyHash(s) {
@@ -376,10 +377,6 @@ Singleton {
       }
     }
     return null
-  }
-
-  function hasAvatar(key) {
-    return key !== "" && root.avatarKeys[key] === true
   }
 
   function requestImage(id) {
