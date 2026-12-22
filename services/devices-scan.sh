@@ -68,7 +68,7 @@ read -ra words <<<"$ids"
 for id in "${words[@]:2}"; do
   id=${id//\"/}
   path=/modules/kdeconnect/devices/$id
-  name=$(prop "$path" org.kde.kdeconnect.device name)
+  name=$(busctl --user -j get-property org.kde.kdeconnect "$path" org.kde.kdeconnect.device name 2>/dev/null | jq -r '.data // "" | gsub("[\t\n]"; " ")')
   type=$(prop "$path" org.kde.kdeconnect.device type)
   reachable=$(prop "$path" org.kde.kdeconnect.device isReachable)
   charge=-1
@@ -81,7 +81,6 @@ for id in "${words[@]:2}"; do
     address=${address//\"/}
     [[ -z $address ]] || via=$(route "$address")
   fi
-  name=${name#\"}
   type=${type#\"}
-  printf 'phone\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "${name%\"}" "${type%\"}" "${charge:--1}" "${charging:-false}" "${reachable:-false}" "$via"
+  printf 'phone\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "${type%\"}" "${charge:--1}" "${charging:-false}" "${reachable:-false}" "$via"
 done
