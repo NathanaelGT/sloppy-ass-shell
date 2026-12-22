@@ -548,7 +548,7 @@ Singleton {
       return String(rounded)
     }
     if (abs >= 0.0001) {
-      return String(Number(value.toPrecision(6)))
+      return String(Number(value.toPrecision(Math.max(6, Math.floor(Math.log10(abs)) + 3))))
     }
     const plain = root.trimZeros(value.toFixed(12))
     if (plain.length <= 14 && Number(plain) !== 0) {
@@ -570,7 +570,8 @@ Singleton {
         continue
       }
       const offset = unit.o === undefined ? 0 : unit.o
-      const text = root.formatValue(parsed.base / unit.f - offset)
+      const converted = parsed.base / unit.f - offset
+      const text = root.formatValue(offset !== 0 && Math.abs(converted) < 1e-9 ? 0 : converted)
       out.push({
         key: parsed.cat.id + ":" + unit.s,
         value: text,
