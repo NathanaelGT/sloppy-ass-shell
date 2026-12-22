@@ -39,6 +39,10 @@ PanelBase {
   onTargetChanged: root.syncPosition()
 
   function syncPosition() {
+    positionProc.targetName = ""
+    if (positionPoll.running) {
+      positionPoll.restart()
+    }
     if (root.target) {
       root.localPosition = root.target.position
     } else {
@@ -108,7 +112,7 @@ PanelBase {
     }
     const step = (delta > 0 ? 1 : -1) * 5
     const limit = root.target.length > 0 ? root.target.length : Number.MAX_VALUE
-    const next = Math.max(0, Math.min(limit, root.target.position + step))
+    const next = Math.max(0, Math.min(limit, root.localPosition + step))
     root.target.position = next
     root.localPosition = next
   }
@@ -191,10 +195,10 @@ PanelBase {
     target: root.target
 
     function onPositionChanged() {
-      root.localPosition = root.target.position
+      root.syncPosition()
     }
 
-    function onMetadataChanged() {
+    function onPostTrackChanged() {
       root.syncPosition()
     }
 
@@ -755,8 +759,8 @@ PanelBase {
     repeat: true
     running: root.open && root.target !== null && root.target.isPlaying && root.target.positionSupported
     onTriggered: {
-      if (root.target) {
-        positionProc.command = ["playerctl", "-p", root.target.dbusName, "position"]
+      if (root.target && !positionProc.running) {
+        positionProc.command = ["playerctl", "-p", root.target.dbusName.replace("org.mpris.MediaPlayer2.", ""), "position"]
         positionProc.targetName = root.target.dbusName
         positionProc.running = true
       }
