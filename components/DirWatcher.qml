@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 
 QtObject {
@@ -10,42 +11,27 @@ QtObject {
 
   readonly property int settleMs: 250
   readonly property int minGapMs: 1000
+  readonly property int maxRetryMs: 30000
 
-  property string applied: ""
-  property bool restartPending: false
   property var dirty: ({})
+  property var lost: ({})
   property real lastFlush: 0
 
-  onPathsChanged: syncTimer.restart()
+  onPathsChanged: syncTimer.start()
 
-  function sync() {
-    const key = root.paths.join("\n")
-    if (key === root.applied) {
-      return
-    }
-    root.applied = key
-    root.dirty = ({})
-    if (watchProc.running) {
-      root.restartPending = true
-      watchProc.running = false
-      return
-    }
-    root.start()
+  function childPath(path, name) {
+    return path === "/" ? "/" + name : path + "/" + name
   }
 
-  function start() {
-    if (root.paths.length === 0) {
-      return
+  function rewatch(path) {
+    for (const watcher of root.watchers.instances) {
+      if (watcher.modelData === path) {
+        watcher.rewatch()
+      }
     }
-    watchProc.command = ["inotifywait", "-m", "-q", "-e", "create", "-e", "delete", "-e", "moved_from", "-e", "moved_to", "-e", "close_write", "-e", "attrib", "-e", "delete_self", "-e", "move_self", "--format", "%w", "--"].concat(root.paths)
-    watchProc.running = true
   }
 
-  function receive(line) {
-    const path = line.length > 1 && line.charAt(line.length - 1) === "/" ? line.slice(0, -1) : line
-    if (root.paths.indexOf(path) < 0) {
-      return
-    }
+  function markDirty(path) {
     root.dirty[path] = true
     if (!flushTimer.running) {
       flushTimer.interval = Math.max(root.settleMs, root.minGapMs - (Date.now() - root.lastFlush))
@@ -53,19 +39,32 @@ QtObject {
     }
   }
 
+  function receive(path, line) {
+    const cut = line.indexOf("/")
+    const event = line.slice(0, cut)
+    if (/_SELF|UNMOUNT/.test(event)) {
+      root.rewatch(path)
+    } else if (/CREATE|MOVED_TO/.test(event)) {
+      root.rewatch(root.childPath(path, line.slice(cut + 1)))
+    }
+    root.markDirty(path)
+  }
+
   function flush() {
     const batch = root.dirty
     root.dirty = ({})
     root.lastFlush = Date.now()
     for (const path in batch) {
-      root.changed(path)
+      if (root.paths.indexOf(path) >= 0) {
+        root.changed(path)
+      }
     }
   }
 
   property Timer syncTimer: Timer {
     interval: 30
     running: false
-    onTriggered: root.sync()
+    onTriggered: root.watchers.model = root.paths
   }
 
   property Timer flushTimer: Timer {
@@ -74,18 +73,48 @@ QtObject {
     onTriggered: root.flush()
   }
 
-  property Process watchProc: Process {
-    running: false
-    stdout: SplitParser {
-      onRead: data => root.receive(data)
-    }
-    stderr: StdioCollector {
-      waitForEnd: true
-    }
-    onExited: {
-      if (root.restartPending) {
-        root.restartPending = false
-        root.start()
+  property Variants watchers: Variants {
+    model: []
+
+    Process {
+      id: watcher
+
+      required property string modelData
+
+      function rewatch() {
+        root.lost[watcher.modelData] = true
+        watcher.running = false
+        retryTimer.interval = root.settleMs
+        retryTimer.restart()
+      }
+
+      property Timer retryTimer: Timer {
+        id: retryTimer
+
+        interval: root.settleMs
+        running: false
+        onTriggered: watcher.running = true
+      }
+
+      command: ["inotifywait", "-m", "-e", "create", "-e", "delete", "-e", "moved_from", "-e", "moved_to", "-e", "close_write", "-e", "attrib", "-e", "delete_self", "-e", "move_self", "-e", "unmount", "--format", "%e/%f", "--", watcher.modelData]
+      running: true
+      stdout: SplitParser {
+        onRead: data => root.receive(watcher.modelData, data)
+      }
+      stderr: SplitParser {
+        onRead: data => {
+          if (data === "Watches established." && root.lost[watcher.modelData] && !retryTimer.running) {
+            delete root.lost[watcher.modelData]
+            root.markDirty(watcher.modelData)
+          }
+        }
+      }
+      onExited: {
+        if (!retryTimer.running) {
+          root.lost[watcher.modelData] = true
+          retryTimer.interval = Math.min(root.maxRetryMs, retryTimer.interval * 2)
+          retryTimer.start()
+        }
       }
     }
   }

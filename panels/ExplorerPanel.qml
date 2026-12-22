@@ -614,6 +614,10 @@ PanelBase {
       root.slowParent = false
       parentSlowTimer.stop()
       parentColumn.reveal(root.parentIndex())
+      const entry = root.currentDenied ? root.entryFor(root.currentPath) : null
+      if (entry && entry.isDir && root.isEntryReadable(entry)) {
+        root.refreshDir(root.currentPath)
+      }
     } else if (role === "preview") {
       root.previewAll = listing.entries
       root.previewEntries = root.filterEntries(listing.entries)
@@ -1265,6 +1269,9 @@ PanelBase {
   function schedulePreview() {
     root.invalidatePreview()
     const entry = root.selectedEntry()
+    if (!entry || !root.opensAsDir(entry)) {
+      root.updateWatch()
+    }
     if (!entry) {
       return
     }

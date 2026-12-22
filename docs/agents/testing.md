@@ -359,8 +359,8 @@ cached target already reports its `previewKind` and a non-loading column.
 Preloads settle ~150 ms after the cursor stops, so sleep ~1.5 s before reading
 `previews`. Live updates need a real change on disk in a directory the panel
 watches (`touch`, append, `mv`, `rm` in a temp directory), then ~2 s for the
-250 ms settle plus re-read; `ps` should show exactly one `inotifywait -m` while
-open and none after close. Directories over 20,000 items are not watched; under the name sort their
+250 ms settle plus re-read; `ps` should show one `inotifywait -m` per
+`watched` path while open and none after close. Directories over 20,000 items are not watched; under the name sort their
 preview shows only the first rows (`services/explorer-head.sh`, no full
 read), under other sorts `previewReason: large-directory` instead
 (`/nix/store/.links`). Entering a directory probed over 5,000 items under the

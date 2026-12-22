@@ -23,8 +23,12 @@ construction.
 
 A cached listing is trusted while it is watched or while its directory mtime,
 read from the parent's row, still equals the stamp taken when the read began.
-One `inotifywait` process watches the current, parent and selected child
-directory (never one over 20,000 entries); events are batched (250 ms settle, at
+One `inotifywait` process each watches the current, parent and selected child
+directory (never one over 20,000 entries), so moving the cursor never interrupts
+the watch on a directory that stays on screen; a directory deleted and recreated
+under the same name is watched again and re-read, unless its parent was deleted
+with it and both stayed away long enough to be read as missing. A watch that
+cannot start is retried after a delay that doubles up to 30 s. Events are batched (250 ms settle, at
 most one re-read per second per directory), re-read the directory, keep the
 cursor on the same name and re-render a changed selected preview. A directory
 that is cached but not watched is validated by its mtime stamp only, so a
