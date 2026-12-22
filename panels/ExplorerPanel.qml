@@ -603,7 +603,7 @@ PanelBase {
       return path === root.currentPath
     }
     if (role === "parent") {
-      return path === root.parentOf(root.currentPath)
+      return path !== root.currentPath && path === root.parentOf(root.currentPath)
     }
     return path === root.previewPath
   }
