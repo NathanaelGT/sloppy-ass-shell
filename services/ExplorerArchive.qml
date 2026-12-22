@@ -194,7 +194,7 @@ Singleton {
       isDir: isDir,
       isLink: isLink,
       broken: false,
-      targetType: isDir ? "d" : "f",
+      targetType: isDir ? "d" : perms.charAt(0) === "p" ? "p" : "f",
       linkTarget: linkTarget,
       uid: ExplorerDir.selfUid,
       gid: -1,

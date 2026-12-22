@@ -811,7 +811,7 @@ PanelBase {
   }
 
   function opensAsDir(entry) {
-    return entry.isDir || (ExplorerArchive.browsable(entry, previewCache.contentSize(entry)) && !ExplorerArchive.contains(root.currentPath))
+    return entry.isDir || (entry.targetType === "f" && ExplorerArchive.browsable(entry, previewCache.contentSize(entry)) && !ExplorerArchive.contains(root.currentPath))
   }
 
   function registerArchive(path, entry) {
@@ -1403,15 +1403,16 @@ PanelBase {
       return
     }
     root.previewEntry = entry
-    if (ExplorerArchive.contains(path)) {
-      if (entry.isLink || entry.size > ExplorerArchive.extractLimit) {
-        root.applyMeta({
-          path: path,
-          gen: root.previewGeneration,
-          entry: entry
-        }, "")
-        return
-      }
+    const archived = ExplorerArchive.contains(path)
+    if (entry.targetType !== "f" || (archived && (entry.isLink || entry.size > ExplorerArchive.extractLimit))) {
+      root.applyMeta({
+        path: path,
+        gen: root.previewGeneration,
+        entry: entry
+      }, entry.targetType === "?" ? "Cannot read file type" : "")
+      return
+    }
+    if (archived) {
       ExplorerArchive.extract(path)
       return
     }
@@ -1644,6 +1645,9 @@ PanelBase {
   }
 
   function preloadFile(path, entry, images) {
+    if (entry.targetType !== "f") {
+      return
+    }
     if (previewCache.contentSize(entry) <= root.previewMaxBytes && root.isImageName(entry.name)) {
       images.push(root.imageUrl(path, String(previewCache.contentMtime(entry))))
     }
