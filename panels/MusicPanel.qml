@@ -2189,7 +2189,13 @@ PanelBase {
               required property int num
               required property string path
 
-              readonly property var entry: root.trackEntry(trackRow.path)
+              readonly property var entry: root.trackEntry(trackRow.path) || ({
+                  path: trackRow.path,
+                  name: "",
+                  title: "",
+                  artist: "",
+                  duration: 0
+                })
               readonly property bool isCurrent: Mpd.song ? Mpd.song.file === trackRow.entry.path : false
               readonly property bool rowHovered: trackHover.containsMouse || trackFavHover.containsMouse || trackPinHover.containsMouse || trackAddHover.containsMouse
 
