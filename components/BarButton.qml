@@ -26,6 +26,7 @@ Rectangle {
   property color restColor: hovered ? hoverFill : fill
   property color borderColor: "transparent"
   property int borderWidth: 0
+  property real wheelRemainder: 0
 
   readonly property bool hovered: hoverHandler.hovered || mouse.containsMouse
 
@@ -40,6 +41,16 @@ Rectangle {
   border.color: borderColor
   border.width: borderWidth
   antialiasing: true
+
+  function takeNotches(delta) {
+    if (delta * root.wheelRemainder < 0) {
+      root.wheelRemainder = 0
+    }
+    const total = root.wheelRemainder + delta
+    const notches = Math.trunc(total / 120)
+    root.wheelRemainder = total - notches * 120
+    return notches
+  }
 
   Behavior on restColor {
     ColorAnimation {
@@ -147,6 +158,11 @@ Rectangle {
       }
     }
     onClicked: e => e.button === Qt.LeftButton ? root.clicked() : e.button === Qt.RightButton ? root.rightClicked() : root.middleClicked()
-    onWheel: e => root.wheeled(e.angleDelta.y)
+    onWheel: e => {
+      const notches = root.takeNotches(e.angleDelta.y)
+      for (let i = 0; i < Math.abs(notches); i++) {
+        root.wheeled(notches > 0 ? 120 : -120)
+      }
+    }
   }
 }

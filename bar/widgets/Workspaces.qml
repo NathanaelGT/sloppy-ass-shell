@@ -99,10 +99,10 @@ BarButton {
     return String(space.id)
   }
 
-  function cycleWindows(space, delta) {
+  function cycleWindows(space, notches) {
     const list = appsOf(space)
     const count = list.length
-    if (count < 2) {
+    if (count < 2 || notches === 0) {
       return
     }
     const addr = root.focusedAddress
@@ -113,10 +113,8 @@ BarButton {
         break
       }
     }
-    let next = delta > 0 ? 0 : count - 1
-    if (idx >= 0) {
-      next = (idx + (delta > 0 ? 1 : count - 1)) % count
-    }
+    const start = idx < 0 && notches < 0 ? 0 : idx
+    const next = ((start + notches) % count + count) % count
     Hypr.focusToplevel(list[next].address)
   }
 
@@ -188,7 +186,7 @@ BarButton {
               Hypr.focusWorkspace(group.space.id)
             }
           }
-          onWheel: e => root.cycleWindows(group.space, e.angleDelta.y)
+          onWheel: e => root.cycleWindows(group.space, root.takeNotches(e.angleDelta.y))
         }
 
         HoverPill {
