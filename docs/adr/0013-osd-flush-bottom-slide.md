@@ -3,7 +3,8 @@
 ## Status
 
 accepted; supersedes the OSD's floating-pill treatment and its
-live-focus screen gate described in ADR-0011's context.
+live-focus screen gate described in ADR-0011's context. The mapped-once
+window is superseded by ADR-0024.
 
 ## Context
 

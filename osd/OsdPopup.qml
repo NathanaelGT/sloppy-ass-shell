@@ -45,6 +45,7 @@ PanelWindow {
 
   screen: modelData
   color: "transparent"
+  visible: !LockState.sessionLocked && !LockState.blackout && (root.shown || root.slide < 1)
   aboveWindows: true
   exclusionMode: ExclusionMode.Ignore
   exclusiveZone: 0
@@ -55,6 +56,7 @@ PanelWindow {
   }
   implicitHeight: osdHeight
   WlrLayershell.layer: WlrLayer.Overlay
+  WlrLayershell.namespace: "quickshell-osd"
 
   mask: Region {
     x: root.cardX
