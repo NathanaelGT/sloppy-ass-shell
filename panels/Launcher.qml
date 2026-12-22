@@ -20,6 +20,7 @@ PanelBase {
 
   property string query: ""
   property int selectedIndex: 0
+  property var pointerOrigin: null
   property var shownEntries: []
   property int prevCount: 0
   property bool xfadeActive: false
@@ -798,6 +799,25 @@ PanelBase {
 
   function moveSelection(delta) {
     root.selectedIndex = Math.max(0, Math.min(rowCount - 1, root.selected + delta))
+  }
+
+  function selectOnPointerMove(position) {
+    if (listScroll.animating) {
+      return
+    }
+    const origin = root.pointerOrigin
+    if (origin && Math.abs(position.x - origin.x) < 1 && Math.abs(position.y - origin.y) < 1) {
+      return
+    }
+    root.pointerOrigin = position
+    if (!origin) {
+      return
+    }
+    const point = list.contentItem.mapFromItem(null, position.x, position.y)
+    const index = list.indexAt(point.x, point.y)
+    if (index >= 0) {
+      root.selectedIndex = index
+    }
   }
 
   function firstVisibleIndex() {
@@ -2296,8 +2316,9 @@ PanelBase {
     root.initParams()
     root.focusTarget = "term"
     selectedIndex = 0
-    list.resetLayout()
+    root.pointerOrigin = null
     scrollToTop()
+    list.resetLayout()
     searchInput.forceActiveFocus()
     root.iconRefreshTick += 1
     ThemeIcons.rescan()
@@ -2798,9 +2819,19 @@ PanelBase {
       fadeAnimation: false
       height: Math.min(contentHeight, root.listCap)
 
+      HoverHandler {
+        onHoveredChanged: if (!hovered) {
+          root.pointerOrigin = null
+        }
+        onPointChanged: if (hovered) {
+          root.selectOnPointerMove(point.scenePosition)
+        }
+      }
+
       delegate: Item {
         id: entry
 
+        required property int index
         required property string key
         required property string kind
         required property string section
@@ -3047,10 +3078,7 @@ PanelBase {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onContainsMouseChanged: if (containsMouse) {
-            root.selectedIndex = index
-          }
-          onClicked: root.activateIndex(index)
+          onClicked: root.activateIndex(entry.index)
         }
 
         IconButton {
