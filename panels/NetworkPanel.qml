@@ -37,6 +37,7 @@ PanelBase {
   property string scanStatus: ""
   property string scanFrame: ""
   property string scanLastPayload: ""
+  property string scanTriedPayload: ""
   property var scanDecoded: null
   property string scanTarget: ""
   property var scanParsed: null
@@ -552,7 +553,13 @@ PanelBase {
       return
     }
     if (msg.payload !== undefined) {
-      root.handleScanPayload(msg.payload)
+      root.scanLastPayload = msg.payload
+      if (!joinProc.running && msg.payload !== root.scanTriedPayload) {
+        root.handleScanPayload(msg.payload)
+        if (root.scanPhase === "connecting") {
+          root.scanTriedPayload = msg.payload
+        }
+      }
       return
     }
     if (msg.frame !== undefined) {
@@ -672,7 +679,6 @@ PanelBase {
     return out
   }
   function handleScanPayload(payload) {
-    root.scanLastPayload = payload
     if (root.scanPhase === "connecting") {
       return
     }
@@ -730,6 +736,7 @@ PanelBase {
     root.scanOpen = true
     root.scanPhase = "scanning"
     root.scanStatus = "Scanning..."
+    root.scanTriedPayload = ""
     root.startScan()
     return true
   }
