@@ -1774,7 +1774,7 @@ PanelBase {
   Timer {
     id: refreshTimer
 
-    interval: root.animMs
+    interval: 1000
     running: root.open
     repeat: true
     onTriggered: root.refresh()
