@@ -209,7 +209,7 @@ PanelBase {
   }
 
   function rescan() {
-    if (!root.adapter || !root.enabled || scanProc.running) {
+    if (!root.adapter || !root.enabled) {
       return
     }
     root.lastRefresh = Date.now()
@@ -217,7 +217,7 @@ PanelBase {
   }
 
   function maybeRescan() {
-    if (root.scanning || Date.now() - root.lastRefresh <= 5000) {
+    if (!root.open || root.scanning || Date.now() - root.lastRefresh <= 5000) {
       return
     }
     root.rescan()
@@ -414,7 +414,7 @@ PanelBase {
       root.confirmRemove = ""
       root.activating = ""
       root.failed = ""
-      root.maybeRescan()
+      root.rescan()
     } else {
       scanProc.running = false
     }
@@ -428,7 +428,7 @@ PanelBase {
         return
       }
       if (root.enabled) {
-        root.maybeRescan()
+        root.rescan()
       } else {
         root.expanded = ""
         root.confirmRemove = ""
@@ -457,9 +457,7 @@ PanelBase {
     running: false
     command: ["bash", "-lc", "exec bluetoothctl --timeout 3600 scan on >/dev/null 2>&1"]
 
-    onExited: if (root.open && root.enabled) {
-      root.maybeRescan()
-    }
+    onExited: Qt.callLater(root.maybeRescan)
   }
 
   Timer {
