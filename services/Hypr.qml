@@ -201,6 +201,17 @@ Singleton {
     Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.workspace.toggle_special(\"" + bare + "\")"])
   }
 
+  function shellQuote(text) {
+    return "'" + String(text).replace(/'/g, "'\\''") + "'"
+  }
+
+  function launch(argv, workingDirectory) {
+    const enter = workingDirectory ? "cd -- " + root.shellQuote(workingDirectory) + " && " : ""
+    const line = enter + "exec " + Array.from(argv).map(root.shellQuote).join(" ")
+    const escaped = line.replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/\n/g, "\\n").replace(/\r/g, "\\r")
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.exec_cmd(\"" + escaped + "\")"])
+  }
+
   Connections {
     target: Hyprland
 

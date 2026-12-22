@@ -1817,19 +1817,19 @@ PanelBase {
       if (commandText.length === 0) {
         return false
       }
-      Quickshell.execDetached(kittyArgv(commandText))
+      Hypr.launch(kittyArgv(commandText), "")
     } else if (entry.kind === "app") {
       const app = appForKey(entry.itemKey)
       if (!app) {
         return false
       }
-      app.execute()
+      Hypr.launch(app.command, app.workingDirectory)
     } else if (entry.kind === "appimage") {
       const image = imageForKey(entry.itemKey)
       if (!image) {
         return false
       }
-      Quickshell.execDetached(["appimage-run", image.path])
+      Hypr.launch(["appimage-run", image.path], "")
     } else {
       return false
     }
