@@ -199,6 +199,7 @@ Item {
     SystemClock {
       id: clock
 
+      enabled: root.shown
       precision: SystemClock.Seconds
     }
 
