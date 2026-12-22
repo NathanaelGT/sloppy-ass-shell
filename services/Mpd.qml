@@ -937,7 +937,7 @@ Singleton {
       }
       return
     }
-    root.send('count "(base \\"' + root.esc(dir) + '\\")"', l => {
+    root.send('count "' + root.esc('(base "' + root.esc(dir) + '")') + '"', l => {
       const c = root.parseCount(l)
       const next = Object.assign({}, root.counts)
       next[key] = c
