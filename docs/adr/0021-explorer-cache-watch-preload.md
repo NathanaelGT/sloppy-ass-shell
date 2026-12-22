@@ -19,7 +19,7 @@ columns can use: the new current and parent directories and the children of the
 new current. Any other path change (`~`, `-`, bookmarks, a jump) and closing
 the Explorer drop everything else. File previews are keyed by path with the
 row's mtime and size, held in a 64-record LRU, so an edited file misses by
-construction.
+construction; the selected file's record is never evicted.
 
 A cached listing is trusted while it is watched or while its directory mtime,
 read from the parent's row, still equals the stamp taken when the read began.

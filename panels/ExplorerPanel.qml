@@ -2134,13 +2134,15 @@ PanelBase {
   function finishPdfPage(token, path, code, file, page) {
     const entry = root.previewEntry
     const record = entry && token === root.previewGeneration && path === root.previewTarget ? previewCache.peek(path, entry) : null
+    if (token === root.previewGeneration) {
+      root.pdfPagePending = 0
+    }
     if (!record) {
       if (code === 0) {
         ExplorerPreview.discardThumb(file)
       }
       return
     }
-    root.pdfPagePending = 0
     record.pageFiles[page - 1] = file
     const files = root.previewPageFiles.slice()
     files[page - 1] = file
@@ -3948,6 +3950,7 @@ PanelBase {
   PreviewCache {
     id: previewCache
 
+    pinnedPath: root.previewTarget
     onDropped: record => {
       if (record.kind === "thumb") {
         record.pageFiles.forEach(file => {

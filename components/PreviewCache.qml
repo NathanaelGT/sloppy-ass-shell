@@ -7,6 +7,7 @@ QtObject {
 
   readonly property int capacity: 64
 
+  property string pinnedPath: ""
   property var records: new Map()
   property int hits: 0
   property int misses: 0
@@ -56,7 +57,7 @@ QtObject {
     root.drop(path)
     root.records.set(path, record)
     while (root.records.size > root.capacity) {
-      root.drop(root.records.keys().next().value)
+      root.drop(root.paths().find(path => path !== root.pinnedPath))
     }
   }
 
