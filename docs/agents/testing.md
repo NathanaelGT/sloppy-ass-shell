@@ -266,7 +266,9 @@ injected input (a `,q` must not close the panel or sort). `explorerState` adds
 `test explorerRow <index> <current|parent|preview>` (both arguments required)
 returns that row's name/kind/linemode text plus size/mtime/mode/owner:group, so
 ordering and field values are asserted without a screenshot. Directory counts are read only for
-visible rows, one bounded `find -maxdepth 1` per directory, cached per path.
+visible rows, one bounded `find -maxdepth 1` per directory. Entering,
+revealing into or refreshing a directory counts them again; the old count stays
+until the new one arrives.
 
 Bookmarks: `test explorerBookmarkState` dumps the twelve slots
 (`number`/`path`/`exists`) plus `loaded`; `exists` is refreshed on load, on

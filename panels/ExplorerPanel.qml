@@ -248,6 +248,7 @@ PanelBase {
   property string flashText: ""
   property string dragPath: ""
   property var countCache: ({})
+  property var freshCounts: ({})
   property var probeCache: ({})
   property var readStamps: ({})
   property var watchedPaths: []
@@ -535,7 +536,7 @@ PanelBase {
     }
     delete root.cache[path]
     if (path === root.currentPath) {
-      root.countCache = ({})
+      root.freshCounts = ({})
       root.loadCurrent(root.pendingSelectName)
     } else if (path === root.parentOf(root.currentPath)) {
       root.loadParent()
@@ -1005,6 +1006,7 @@ PanelBase {
     root.closeZoxideOverlay()
     root.flashText = ""
     root.countCache = ({})
+    root.freshCounts = ({})
     root.probeCache = ({})
     root.headCache = ({})
     ExplorerDir.clearCountQueue()
@@ -1026,6 +1028,7 @@ PanelBase {
   function openAt(path) {
     root.currentPath = path
     root.currentEntries = []
+    root.freshCounts = ({})
     root.parentEntries = []
     root.invalidatePreview()
     root.selected = -1
@@ -1055,6 +1058,7 @@ PanelBase {
     root.currentPath = path
     root.currentEntries = []
     root.currentAll = []
+    root.freshCounts = ({})
     root.currentDenied = false
     root.parentEntries = []
     root.parentAll = []
@@ -2809,7 +2813,7 @@ PanelBase {
         continue
       }
       const path = root.childPath(root.currentPath, entry.name)
-      if (root.countCache[path] !== undefined) {
+      if (root.freshCounts[path]) {
         continue
       }
       paths.push(path)
@@ -2824,6 +2828,7 @@ PanelBase {
     }
     next[path] = count
     root.countCache = next
+    root.freshCounts[path] = true
   }
 
   function enqueueRead(path, role) {
