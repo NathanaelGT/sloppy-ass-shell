@@ -1393,11 +1393,17 @@ Singleton {
   Timer {
     id: retryTimer
 
-    interval: 1000
+    property int attempts: 0
+
+    interval: Math.min(10000, 500 * 2 ** attempts)
     running: !root.greeted
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.attemptConnect()
+    onRunningChanged: attempts = 0
+    onTriggered: {
+      attempts++
+      root.attemptConnect()
+    }
   }
 
   Timer {
