@@ -79,7 +79,7 @@ Singleton {
     root.archives[path] = {
       stamp: stamp,
       state: "pending",
-      dirs: ({}),
+      dirs: Object.create(null),
       error: ""
     }
     root.indexQueue.push(path)
@@ -211,7 +211,7 @@ Singleton {
     if (maps[dir]) {
       return
     }
-    maps[dir] = {}
+    maps[dir] = Object.create(null)
     const cut = dir.lastIndexOf("/")
     const parent = cut < 0 ? "" : dir.slice(0, cut)
     root.ensureDir(maps, parent, mtime)
@@ -256,15 +256,15 @@ Singleton {
   }
 
   function finishIndex(code, text, errors) {
+    const maps = Object.create(null)
+    maps[""] = Object.create(null)
     root.parse = {
       path: indexProc.archive,
       code: code,
       errors: errors,
       lines: text.split("\n"),
       pos: 0,
-      maps: {
-        "": {}
-      }
+      maps: maps
     }
     indexProc.archive = ""
     parseTimer.restart()
@@ -287,7 +287,7 @@ Singleton {
     root.parse = null
     const record = root.archives[job.path]
     if (record) {
-      const dirs = {}
+      const dirs = Object.create(null)
       let count = 0
       for (const dir in job.maps) {
         dirs[dir] = Object.keys(job.maps[dir]).map(name => job.maps[dir][name])
