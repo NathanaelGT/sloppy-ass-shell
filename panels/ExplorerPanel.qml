@@ -2570,7 +2570,7 @@ PanelBase {
       return false
     }
     root.actionOpen = false
-    Quickshell.execDetached(argv)
+    Hypr.launch(argv, "")
     Panels.close()
     return true
   }

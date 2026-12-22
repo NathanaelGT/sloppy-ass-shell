@@ -314,7 +314,8 @@ windows — announce first and close them afterwards — `y` overwrites the
 clipboard). Every action closes the Explorer. `explorerState` adds
 `actionOpen`, `actionSelection`, `actionPath`, `actionLetters`,
 `actionLabels` and `actionCommands` (the argument array each action would run,
-null for Send to phone). Actions run from argument arrays (no shell): `c` is
+null for Send to phone). Hyprland starts each action (`Hypr.launch` quotes the
+arguments), so it gets the session environment, not the shell's: `c` is
 `code <path>`, `t` is `kitty -d <dir>`, `o` is `xdg-open <path>`, `y` is
 `wl-copy <path>`, `v` is `kitty -d <dir> -e nvim <path>`, `s` is
 `strata <dir>`; `dir` is the selected directory or a file's parent.

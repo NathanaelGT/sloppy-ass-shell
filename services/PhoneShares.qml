@@ -33,7 +33,7 @@ Singleton {
     if (!value || root.senderId.length === 0) {
       return
     }
-    Quickshell.execDetached([Quickshell.shellDir + "/services/phone-share-received.sh", root.phoneName(root.senderId), root.localPath(value[1])])
+    Hypr.launch([Quickshell.shellDir + "/services/phone-share-received.sh", root.phoneName(root.senderId), root.localPath(value[1])], "")
     root.senderId = ""
   }
 
