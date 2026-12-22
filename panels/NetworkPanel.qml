@@ -439,7 +439,7 @@ PanelBase {
     if (!name || root.pskLoaded(name)) {
       return
     }
-    if (root.pskQueue.indexOf(name) < 0 && pskProc.target !== name) {
+    if (root.pskQueue.indexOf(name) < 0 && !(pskProc.running && pskProc.target === name)) {
       root.pskQueue.push(name)
     }
     root.pumpPsk()
