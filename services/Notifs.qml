@@ -504,7 +504,11 @@ Singleton {
     n.bodyChanged.connect(() => root.refreshSnapshot(n))
     n.actionsChanged.connect(() => root.refreshSnapshot(n))
     n.imageChanged.connect(() => root.refreshSnapshot(n))
-    const snap = root.snapshotFor(n, Math.floor(Date.now() / 1000))
+    const timestamps = JSON.parse(persisted.timestamps)
+    const ts = (n.lastGeneration && timestamps[n.id]) || Math.floor(Date.now() / 1000)
+    timestamps[n.id] = ts
+    persisted.timestamps = JSON.stringify(timestamps)
+    const snap = root.snapshotFor(n, ts)
     const record = {
       n: n,
       remaining: root.locked ? 0 : root.timeoutFor(n),
@@ -537,6 +541,11 @@ Singleton {
       return
     }
     root.records = root.records.filter(x => x.n !== n)
+    const timestamps = {}
+    for (const record of root.records) {
+      timestamps[record.n.id] = record.snap.ts
+    }
+    persisted.timestamps = JSON.stringify(timestamps)
     if (r.snap.transient) {
       Quickshell.execDetached(["rm", "-f", r.imageTmp, r.avatarTmp].filter(p => p && p.length > 0))
       return
@@ -699,6 +708,14 @@ Singleton {
     function onCloseCleared(name, screen) {
       root.handlePanelClosed(screen)
     }
+  }
+
+  PersistentProperties {
+    id: persisted
+
+    reloadableId: "notifs"
+
+    property string timestamps: "{}"
   }
 
   Process {
