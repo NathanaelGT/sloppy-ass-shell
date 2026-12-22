@@ -252,9 +252,7 @@ Singleton {
     id: prewarmTimer
 
     interval: 2500
-    onTriggered: if (Panels.panel !== Panels.prewarmPanel) {
-      Panels.clearPrewarm()
-    }
+    onTriggered: Panels.clearPrewarm()
   }
 
   function close() {
