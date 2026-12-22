@@ -2764,6 +2764,7 @@ PanelBase {
 
         MouseArea {
           anchors.fill: parent
+          visible: morphCard.mode === "command"
           cursorShape: Qt.PointingHandCursor
           onClicked: root.activateIndex(0)
         }
@@ -2777,7 +2778,7 @@ PanelBase {
 
       MouseArea {
         anchors.fill: parent
-        visible: root.morphCard.mode === "provider" && root.providerCard === "search"
+        visible: morphCard.mode === "provider" && root.providerCard === "search"
         cursorShape: Qt.PointingHandCursor
         onClicked: root.runProviderSearch()
       }
