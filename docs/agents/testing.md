@@ -153,7 +153,8 @@ refused like a real unreadable directory; POSIX ACLs are still ignored (known
 limit). `test explorerEnter` on a dimmed or broken row returns false without
 changing `path` or `selection`; assert both before and after. The preview reports
 `previewReason` (`permission-denied` for the cheap readability rejection or a
-`find` denial, `target-missing` / `symlink-loop` for a broken link) alongside
+`find` denial, `timed-out` for a read or probe stopped after 15 s, `target-missing` /
+`symlink-loop` for a broken link) alongside
 `previewError`. `explorerState` also adds `slowRead`/`spinnerVisible` for the
 current read, `parentSlow`/`parentSpinnerVisible` for the parent column and
 `previewSlow`/`previewSpinnerVisible` for the preview column; each 150 ms timer

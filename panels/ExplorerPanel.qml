@@ -36,6 +36,7 @@ PanelBase {
   property string currentPath: ""
   property var currentEntries: []
   property bool currentDenied: false
+  property bool currentTimedOut: false
   property bool loadingCurrent: false
   property bool slowRead: false
   property bool loadingParent: false
@@ -474,7 +475,7 @@ PanelBase {
     if (!listing) {
       return null
     }
-    if (listing.watched) {
+    if (listing.watched && !listing.timedOut) {
       return listing
     }
     const entry = root.entryFor(path)
@@ -615,7 +616,7 @@ PanelBase {
       root.slowParent = false
       parentSlowTimer.stop()
       parentColumn.reveal(root.parentIndex())
-      const entry = root.currentDenied ? root.entryFor(root.currentPath) : null
+      const entry = root.currentDenied && !root.currentTimedOut ? root.entryFor(root.currentPath) : null
       if (entry && entry.isDir && root.isEntryReadable(entry)) {
         root.refreshDir(root.currentPath)
       }
@@ -627,8 +628,8 @@ PanelBase {
       root.slowPreview = false
       previewSlowTimer.stop()
       if (listing.denied) {
-        root.previewError = root.deniedText(root.previewPath)
-        root.previewReason = ExplorerArchive.contains(root.previewPath) ? "archive-error" : "permission-denied"
+        root.previewError = root.deniedText(root.previewPath, listing.timedOut)
+        root.previewReason = ExplorerArchive.contains(root.previewPath) ? "archive-error" : (listing.timedOut ? "timed-out" : "permission-denied")
       }
     }
   }
@@ -820,8 +821,8 @@ PanelBase {
     }
   }
 
-  function deniedText(path) {
-    return ExplorerArchive.errorText(path) || "Permission denied"
+  function deniedText(path, timedOut) {
+    return ExplorerArchive.errorText(path) || (timedOut ? "Timed out" : "Permission denied")
   }
 
   function isEntryReadable(entry) {
@@ -1083,7 +1084,7 @@ PanelBase {
     root.slowRead = false
     slowTimer.restart()
     if (seed && seed.length > 0) {
-      root.receiveHead("current", root.currentPath, seed, root.sortReverse, root.showHidden)
+      root.receiveHead("current", root.currentPath, seed, root.sortReverse, root.showHidden, false)
     } else if (root.selected < 0 && root.wantsHead(root.currentPath)) {
       root.requestHead(root.currentPath, "current", currentColumn)
     }
@@ -1103,8 +1104,8 @@ PanelBase {
     return record && root.sortField === "name" && record.reverse === root.sortReverse && record.hidden === root.showHidden ? record.entries : null
   }
 
-  function receiveHead(role, path, entries, reverse, hidden) {
-    if (role !== "current") {
+  function receiveHead(role, path, entries, reverse, hidden, timedOut) {
+    if (role !== "current" && !timedOut) {
       root.headCache[path] = {
         entries: entries,
         reverse: reverse,
@@ -1134,6 +1135,10 @@ PanelBase {
         root.loadingPreview = false
         root.slowPreview = false
         previewSlowTimer.stop()
+        if (timedOut) {
+          root.previewError = "Timed out"
+          root.previewReason = "timed-out"
+        }
       }
     }
   }
@@ -1146,6 +1151,7 @@ PanelBase {
     root.currentAll = listing.entries
     root.currentEntries = root.filterEntries(listing.entries)
     root.currentDenied = listing.denied
+    root.currentTimedOut = listing.timedOut
     let name = live ? live.name : root.pendingSelectName
     if (name.length === 0 && root.cursorMemory[root.currentPath]) {
       name = root.cursorMemory[root.currentPath]
@@ -1428,7 +1434,7 @@ PanelBase {
   function loadPreviewDir(path) {
     const hit = root.validListing(path)
     if (hit) {
-      root.previewError = hit.denied ? root.deniedText(path) : ""
+      root.previewError = hit.denied ? root.deniedText(path, false) : ""
       root.previewReason = hit.denied ? (ExplorerArchive.contains(path) ? "archive-error" : "permission-denied") : ""
       root.updateWatch()
       root.loadingPreview = true
@@ -1441,13 +1447,13 @@ PanelBase {
     const head = root.validHead(path)
     if (head) {
       root.loadingPreview = true
-      root.receiveHead("preview", path, head, root.sortReverse, root.showHidden)
+      root.receiveHead("preview", path, head, root.sortReverse, root.showHidden, false)
       if (probed > root.largeDirItems) {
         root.updateWatch()
         return
       }
     }
-    if (probed === undefined) {
+    if (probed === undefined || probed < 0) {
       root.loadingPreview = true
       root.slowPreview = false
       previewSlowTimer.restart()
@@ -1495,7 +1501,16 @@ PanelBase {
     root.probeCache[path] = count
     preloadTimer.restart()
     if (root.open && root.previewKind === "dir" && root.previewTarget === path && root.previewPath === path) {
-      root.loadPreviewDir(path)
+      if (count < 0) {
+        root.applyListing("preview", {
+          entries: [],
+          denied: true,
+          timedOut: true
+        })
+        root.updateWatch()
+      } else {
+        root.loadPreviewDir(path)
+      }
     }
   }
 
@@ -2845,7 +2860,26 @@ PanelBase {
     ExplorerDir.request(path, role, root)
   }
 
-  function receiveRead(path, entries, denied, readMs, buildMs) {
+  function shownRows(path) {
+    if (root.deliveryTarget("current", path) && root.currentEntries.length > 0) {
+      return root.currentAll
+    }
+    if (root.deliveryTarget("parent", path) && root.parentEntries.length > 0) {
+      return root.parentAll
+    }
+    return []
+  }
+
+  function receiveRead(path, entries, denied, readMs, buildMs, timedOut) {
+    const shown = timedOut ? root.shownRows(path) : []
+    if (shown.length > 0) {
+      entries = shown
+      denied = false
+      if (path === root.currentPath) {
+        root.flashText = "Timed out. This list may be incomplete."
+        flashTimer.restart()
+      }
+    }
     root.buildMs = buildMs
     const field = root.sortField
     const reverse = root.sortReverse
@@ -2856,7 +2890,7 @@ PanelBase {
     const sortStart = Date.now()
     root.requestSort(entries, field, reverse, holder, sorted => {
       root.sortMs = Date.now() - sortStart
-      root.finishRead(path, sorted, denied, readMs, field, reverse, holder)
+      root.finishRead(path, sorted, denied, readMs, field, reverse, holder, timedOut)
     })
   }
 
@@ -2867,17 +2901,18 @@ PanelBase {
     root.sortForDelivery(role, path, listing)
   }
 
-  function finishRead(path, entries, denied, ms, field, reverse, holder) {
+  function finishRead(path, entries, denied, ms, field, reverse, holder, timedOut) {
     const listing = {
       entries: entries,
       denied: denied,
+      timedOut: timedOut,
       field: field,
       reverse: reverse,
       source: holder ? holder.source : entries,
       pack: holder ? holder.pack : null
     }
     const stamp = root.readStamps[path]
-    listing.stamp = stamp === undefined ? null : stamp
+    listing.stamp = stamp === undefined || timedOut ? null : stamp
     delete root.readStamps[path]
     root.cache[path] = listing
     listing.watched = root.watchTargets().indexOf(path) >= 0
@@ -4349,7 +4384,7 @@ PanelBase {
           basePath: root.currentPath
           headerLabel: root.sortLabel()
           bookmarkNumber: name => Bookmarks.numberFor(root.childPath(root.currentPath, name))
-          emptyText: root.loadingCurrent ? "" : (root.currentDenied ? root.deniedText(root.currentPath) : "Empty")
+          emptyText: root.loadingCurrent ? "" : (root.currentDenied ? root.deniedText(root.currentPath, root.currentTimedOut) : "Empty")
           onRowClicked: index => root.clickRow(index)
           onPointerRowChanged: {
             if (pointerRow >= 0) {

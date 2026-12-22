@@ -1,2 +1,1 @@
-ExplorerDir\.qml\[[0-9:-]+\]: TypeError: .*receiveRead
 SmoothScroll\.qml\[[0-9:-]+\]: TypeError: Property 'position' of object .* is not a function

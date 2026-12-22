@@ -14,6 +14,8 @@ Singleton {
   readonly property int linkTargetChunkSize: 1000
   readonly property int countQueueLimit: 64
   readonly property int probeLimit: 20001
+  readonly property int timeoutSeconds: 15
+  readonly property var timeoutExitCodes: [9, 124, 137]
 
   property var userNames: ({})
   property var groupNames: ({})
@@ -41,6 +43,14 @@ Singleton {
 
   property var headQueue: []
   property var archiveWaits: []
+
+  function bounded(command) {
+    return ["timeout", "-k", "1", String(root.timeoutSeconds)].concat(command)
+  }
+
+  function timedOut(code) {
+    return root.timeoutExitCodes.indexOf(code) >= 0
+  }
 
   function request(path, role, owner) {
     if (ExplorerArchive.contains(path)) {
@@ -82,7 +92,7 @@ Singleton {
       if (job.kind === "probe") {
         root.probeReady(job.path, listing ? Math.min(listing.length, root.probeLimit - 1) : 0)
       } else {
-        job.owner.receiveRead(job.path, listing ? listing.slice() : [], listing === null, 0, 0)
+        job.owner.receiveRead?.(job.path, listing ? listing.slice() : [], listing === null, 0, 0, false)
       }
     })
   }
@@ -111,6 +121,9 @@ Singleton {
         kind: "probe",
         path: path
       })
+      return
+    }
+    if (probeProc.job === path) {
       return
     }
     const at = root.probeQueue.indexOf(path)
@@ -154,11 +167,11 @@ Singleton {
     }
     const job = root.headQueue.shift()
     headProc.job = job
-    headProc.command = root.headCommand(job)
+    headProc.command = root.bounded(root.headCommand(job))
     headProc.running = true
   }
 
-  function finishHead(text) {
+  function finishHead(text, timedOut) {
     const job = headProc.job
     headProc.job = null
     const entries = []
@@ -175,7 +188,7 @@ Singleton {
       }
       pos = end + 1
     }
-    job.owner.receiveHead(job.role, job.path, entries, job.reverse, job.hidden)
+    job.owner.receiveHead?.(job.role, job.path, entries, job.reverse, job.hidden, timedOut)
     root.pumpHead()
   }
 
@@ -190,7 +203,7 @@ Singleton {
     const path = root.probeQueue.shift()
     root.probeBusy = true
     probeProc.job = path
-    probeProc.command = ["sh", "-c", "find -H \"$1\" -mindepth 1 -maxdepth 1 -printf . 2>/dev/null | head -c " + root.probeLimit + " | wc -c", "sh", path]
+    probeProc.command = root.bounded(["sh", "-c", "find -H \"$1\" -mindepth 1 -maxdepth 1 -printf . 2>/dev/null | head -c " + root.probeLimit + " | wc -c", "sh", path])
     probeProc.running = true
   }
 
@@ -203,10 +216,10 @@ Singleton {
     root.pumpProbe()
   }
 
-  function finishRead(job, entries, denied, ms, buildMs) {
+  function finishRead(job, entries, denied, ms, buildMs, timedOut) {
     root.activeJob = null
-    job.owner.receiveRead(job.path, entries, denied, ms, buildMs)
     root.readBusy = false
+    job.owner.receiveRead?.(job.path, entries, denied, ms, buildMs, timedOut)
     root.pumpRead()
   }
 
@@ -226,7 +239,7 @@ Singleton {
     root.readBusy = true
     root.readStarted = Date.now()
     readProc.job = job
-    readProc.command = root.findCommand(job.path)
+    readProc.command = root.bounded(root.findCommand(job.path))
     readProc.running = true
   }
 
@@ -420,7 +433,7 @@ Singleton {
       }
     }
     if (paths.length === 0) {
-      root.finishRead(job, entries, denied, ms, buildMs)
+      root.finishRead(job, entries, denied, ms, buildMs, false)
       return
     }
     root.linkJob = {
@@ -442,12 +455,12 @@ Singleton {
     }
     if (pending.pos >= pending.paths.length) {
       root.linkJob = null
-      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms, pending.buildMs)
+      root.finishRead(pending.job, pending.entries, pending.denied, pending.ms, pending.buildMs, false)
       return
     }
     const chunk = pending.paths.slice(pending.pos, pending.pos + root.linkTargetChunkSize)
     pending.pos += chunk.length
-    statProc.command = ["stat", "-L", "-c", "%a\t%u\t%g\t%.9Y\t%s\t%n", "--"].concat(chunk)
+    statProc.command = root.bounded(["stat", "-L", "-c", "%a\t%u\t%g\t%.9Y\t%s\t%n", "--"].concat(chunk))
     statProc.running = true
   }
 
@@ -489,9 +502,14 @@ Singleton {
     }
   }
 
-  function finishLinkPass(text) {
+  function finishLinkPass(text, timedOut) {
     const pending = root.linkJob
     if (!pending) {
+      return
+    }
+    if (timedOut) {
+      root.linkJob = null
+      root.finishRead(pending.job, [], true, pending.ms, pending.buildMs, true)
       return
     }
     root.applyLinkTargets(pending.entries, text)
@@ -530,7 +548,7 @@ Singleton {
     const path = root.countQueue.shift()
     root.countBusy = true
     countProc.job = path
-    countProc.command = ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."]
+    countProc.command = root.bounded(["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "."])
     countProc.running = true
   }
 
@@ -591,7 +609,10 @@ Singleton {
     stderr: StdioCollector {
       waitForEnd: true
     }
-    onExited: root.finishHead(headOut.text)
+    onExited: code => {
+      const timedOut = root.timedOut(code)
+      root.finishHead(timedOut ? "" : headOut.text, timedOut)
+    }
   }
 
   Process {
@@ -608,7 +629,7 @@ Singleton {
     stderr: StdioCollector {
       waitForEnd: true
     }
-    onExited: root.finishProbe(probeOut.text)
+    onExited: code => root.finishProbe(root.timedOut(code) ? "" : probeOut.text)
   }
 
   Process {
@@ -628,6 +649,10 @@ Singleton {
     onExited: code => {
       const job = readProc.job
       const ms = Date.now() - root.readStarted
+      if (root.timedOut(code)) {
+        root.finishRead(job, [], true, ms, 0, true)
+        return
+      }
       root.beginParse(job, readOut.text, code !== 0, ms)
     }
   }
@@ -644,7 +669,7 @@ Singleton {
     stderr: StdioCollector {
       waitForEnd: true
     }
-    onExited: root.finishLinkPass(statOut.text)
+    onExited: code => root.finishLinkPass(statOut.text, root.timedOut(code))
   }
 
   FileView {
