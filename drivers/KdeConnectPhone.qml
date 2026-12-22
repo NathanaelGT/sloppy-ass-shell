@@ -86,7 +86,7 @@ Singleton {
   }
 
   function transfer(device) {
-    const job = Transfers.jobFor(device.name)
+    const job = Transfers.jobFor(device.rawName)
     if (!job) {
       return null
     }
@@ -99,7 +99,7 @@ Singleton {
   }
 
   function cancel(device) {
-    const job = Transfers.jobFor(device.name)
+    const job = Transfers.jobFor(device.rawName)
     if (job && !job.cancelling) {
       Transfers.cancel(job)
     }
@@ -277,7 +277,7 @@ Singleton {
     target: Transfers
 
     function onFailed(job) {
-      const phone = ConnectedDevices.phones.find(p => Transfers.matches(job, p.name))
+      const phone = ConnectedDevices.phones.find(p => Transfers.matches(job, p.rawName))
       if (phone) {
         root.failure = {
           phoneId: phone.phoneId,
@@ -287,7 +287,7 @@ Singleton {
     }
 
     function onSucceeded(job, elapsedMs) {
-      const phone = ConnectedDevices.phones.find(p => Transfers.matches(job, p.name))
+      const phone = ConnectedDevices.phones.find(p => Transfers.matches(job, p.rawName))
       if (phone) {
         const verb = String(job.title || "").indexOf("Sending") === 0 ? "Sent" : "Received"
         root.successes = Object.assign({}, root.successes, {
@@ -298,14 +298,14 @@ Singleton {
 
     function onJobsChanged() {
       const phone = ConnectedDevices.phones.find(p => p.phoneId === root.failure.phoneId)
-      if (phone && Transfers.jobFor(phone.name)) {
+      if (phone && Transfers.jobFor(phone.rawName)) {
         root.failure = {
           phoneId: "",
           text: ""
         }
       }
       const successes = Object.assign({}, root.successes)
-      for (const busy of ConnectedDevices.phones.filter(p => successes[p.phoneId] && Transfers.jobFor(p.name))) {
+      for (const busy of ConnectedDevices.phones.filter(p => successes[p.phoneId] && Transfers.jobFor(p.rawName))) {
         delete successes[busy.phoneId]
       }
       if (Object.keys(successes).length !== Object.keys(root.successes).length) {
