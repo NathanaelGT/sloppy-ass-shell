@@ -202,6 +202,10 @@ Singleton {
     if (LockState.sessionLocked) {
       return
     }
+    const host = hostFor(screen)
+    if (host) {
+      host.wake()
+    }
     if (screen && screen.length > 0) {
       lastPanelScreen = screen
     }
