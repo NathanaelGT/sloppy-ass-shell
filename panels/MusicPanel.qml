@@ -1144,6 +1144,9 @@ PanelBase {
     function onGreetedChanged() {
       root.searchPending = false
       root.searchResults = []
+      if (Mpd.greeted && root.inCollection) {
+        root.loadPath()
+      }
     }
 
     function onFoldersChanged() {
