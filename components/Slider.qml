@@ -32,6 +32,10 @@ Item {
     return Math.max(0, Math.min(1, v))
   }
 
+  NotchAccumulator {
+    id: notch
+  }
+
   PwNodePeakMonitor {
     id: peakMon
     node: root.node
@@ -201,7 +205,10 @@ Item {
       }
     }
     onWheel: e => {
-      root.wheeled(e.angleDelta.y)
+      const notches = notch.take(e.angleDelta.y)
+      for (let i = 0; i < Math.abs(notches); i++) {
+        root.wheeled(notches > 0 ? 120 : -120)
+      }
       e.accepted = true
     }
   }

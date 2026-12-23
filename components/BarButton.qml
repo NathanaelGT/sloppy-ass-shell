@@ -26,7 +26,6 @@ Rectangle {
   property color restColor: hovered ? hoverFill : fill
   property color borderColor: "transparent"
   property int borderWidth: 0
-  property real wheelRemainder: 0
 
   readonly property bool hovered: hoverHandler.hovered || mouse.containsMouse
 
@@ -43,13 +42,11 @@ Rectangle {
   antialiasing: true
 
   function takeNotches(delta) {
-    if (delta * root.wheelRemainder < 0) {
-      root.wheelRemainder = 0
-    }
-    const total = root.wheelRemainder + delta
-    const notches = Math.trunc(total / 120)
-    root.wheelRemainder = total - notches * 120
-    return notches
+    return notch.take(delta)
+  }
+
+  NotchAccumulator {
+    id: notch
   }
 
   Behavior on restColor {

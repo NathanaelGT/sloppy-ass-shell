@@ -19,6 +19,10 @@ Rectangle {
   color: mouse.containsMouse ? Theme.surfaceHigh : "transparent"
   antialiasing: true
 
+  NotchAccumulator {
+    id: notch
+  }
+
   VolumeIcon {
     visible: root.kind === "output" && !root.muted
     anchors.centerIn: parent
@@ -53,7 +57,10 @@ Rectangle {
     cursorShape: Qt.PointingHandCursor
     onClicked: root.clicked()
     onWheel: e => {
-      root.wheeled(e.angleDelta.y)
+      const notches = notch.take(e.angleDelta.y)
+      for (let i = 0; i < Math.abs(notches); i++) {
+        root.wheeled(notches > 0 ? 120 : -120)
+      }
       e.accepted = true
     }
   }

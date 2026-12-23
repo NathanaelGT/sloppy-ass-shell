@@ -110,7 +110,11 @@ PanelBase {
     if (!root.target || !root.target.positionSupported || !root.target.canSeek) {
       return
     }
-    const step = (delta > 0 ? 1 : -1) * 5
+    const notches = notch.take(delta)
+    if (notches === 0) {
+      return
+    }
+    const step = notches * 5
     const limit = root.target.length > 0 ? root.target.length : Number.MAX_VALUE
     const next = Math.max(0, Math.min(limit, root.localPosition + step))
     root.target.position = next
@@ -190,6 +194,10 @@ PanelBase {
   }
 
   onScrolled: root.closePopup(playerPopup)
+
+  NotchAccumulator {
+    id: notch
+  }
 
   Connections {
     target: root.target
