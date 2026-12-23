@@ -92,7 +92,15 @@ Item {
       root.setDisplayed(Notifs.bannerSelected)
       return
     }
-    if (root.sameDisplay(root.displayed, root.snapshot(Notifs.bannerSelected))) {
+    const next = root.snapshot(Notifs.bannerSelected)
+    if (root.sameDisplay(root.displayed, next)) {
+      return
+    }
+    if (root.displayed.n === next.n) {
+      root.displayed = next
+      return
+    }
+    if (replaceAnim.running) {
       return
     }
     replaceAnim.restart()
@@ -318,6 +326,10 @@ Item {
   SequentialAnimation {
     id: replaceAnim
 
+    onFinished: {
+      root.syncSelected()
+    }
+
     NumberAnimation {
       target: root
       property: "swapOpacity"
@@ -327,8 +339,10 @@ Item {
     }
 
     ScriptAction {
-      script: if (Notifs.bannerSelected !== null) {
-        root.displayed = root.snapshot(Notifs.bannerSelected)
+      script: {
+        if (Notifs.bannerSelected !== null) {
+          root.displayed = root.snapshot(Notifs.bannerSelected)
+        }
       }
     }
 
