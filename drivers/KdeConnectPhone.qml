@@ -198,7 +198,7 @@ Singleton {
       imageFile.path = root.stash + "/drop-" + Date.now() + ".png"
       imageFile.setData(imageData)
     }
-    const sent = imageData ? [imageFile.path] : linkTarget === "whatsapp" ? ["whatsapp://send?text=" + encodeURIComponent(urls.join("\n"))] : urls
+    const sent = imageData ? [imageFile.path] : linkTarget === "whatsapp" ? ["whatsapp://send?text=" + encodeURIComponent(urls.join("\n"))] : urls.map(url => /^https?:/i.test(url) ? url.replace(/ /g, "%20") : url)
     shareProc.command = [Quickshell.shellDir + "/services/phone-send.sh", device.phoneId, imageName].concat(sent)
     shareProc.running = true
     return true
