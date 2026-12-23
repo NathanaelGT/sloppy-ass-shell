@@ -244,7 +244,7 @@ Singleton {
   }
 
   function findCommand(path) {
-    return ["find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%G\t%f\n"]
+    return ["find", "-H", path, "-ignore_readdir_race", "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%Y\t%l\t%s\t%T@\t%m\t%U\t%G\t%f\n"]
   }
 
   function sortKey(name, isDir) {
@@ -653,7 +653,7 @@ Singleton {
         root.finishRead(job, [], true, ms, 0, true)
         return
       }
-      root.beginParse(job, readOut.text, code !== 0, ms)
+      root.beginParse(job, readOut.text, code !== 0 && readOut.text.length === 0, ms)
     }
   }
 
