@@ -41,6 +41,7 @@ PanelBase {
   property bool slowRead: false
   property bool loadingParent: false
   property bool slowParent: false
+  property bool parentRefreshed: false
   property bool loadingPreview: false
   property bool slowPreview: false
   property int selected: -1
@@ -540,6 +541,7 @@ PanelBase {
       root.freshCounts = ({})
       root.loadCurrent(root.pendingSelectName)
     } else if (path === root.parentOf(root.currentPath)) {
+      root.parentRefreshed = true
       root.loadParent()
     } else if (path === root.previewPath && root.previewKind === "dir") {
       root.loadPreviewDir(path)
@@ -616,7 +618,9 @@ PanelBase {
       root.slowParent = false
       parentSlowTimer.stop()
       parentColumn.reveal(root.parentIndex())
-      const entry = root.currentDenied && !root.currentTimedOut ? root.entryFor(root.currentPath) : null
+      const parentRefreshed = root.parentRefreshed
+      root.parentRefreshed = false
+      const entry = (root.currentDenied || root.currentTimedOut) && (!root.currentTimedOut || parentRefreshed) ? root.entryFor(root.currentPath) : null
       if (entry && entry.isDir && root.isEntryReadable(entry)) {
         root.refreshDir(root.currentPath)
       }
@@ -985,6 +989,7 @@ PanelBase {
     root.slowRead = false
     root.loadingParent = false
     root.slowParent = false
+    root.parentRefreshed = false
     root.loadingPreview = false
     root.slowPreview = false
     parentSlowTimer.stop()
@@ -1034,6 +1039,8 @@ PanelBase {
     root.invalidatePreview()
     root.selected = -1
     root.currentDenied = false
+    root.currentTimedOut = false
+    root.parentRefreshed = false
     ExplorerDir.clearCountQueue()
     root.loadCurrent("")
     root.loadParent()
@@ -1061,9 +1068,11 @@ PanelBase {
     root.currentAll = []
     root.freshCounts = ({})
     root.currentDenied = false
+    root.currentTimedOut = false
     root.parentEntries = []
     root.parentAll = []
     root.selected = -1
+    root.parentRefreshed = false
     root.invalidatePreview()
     root.motionPending = false
     root.pendingPrefix = ""

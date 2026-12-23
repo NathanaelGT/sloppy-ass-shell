@@ -707,26 +707,6 @@ Item {
             sourceSize: Qt.size(width, height)
             fillMode: Image.PreserveAspectCrop
             source: root.displayed !== null ? root.displayed.image : ""
-
-            Timer {
-              id: captureDelay
-
-              interval: 300
-              onTriggered: {
-                if (root.displayed !== null && root.displayed.n) {
-                  Notifs.captureAvatar(root.displayed.n, thumbImage)
-                }
-              }
-            }
-
-            onStatusChanged: {
-              if (status !== Image.Ready || root.displayed === null || !root.displayed.n) {
-                return
-              }
-              if (Notifs.avatarKeyOf(root.displayed.n) !== "") {
-                captureDelay.restart()
-              }
-            }
           }
         }
 

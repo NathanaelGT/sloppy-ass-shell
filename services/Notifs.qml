@@ -55,6 +55,12 @@ Singleton {
   readonly property string imageTmpDir: "/tmp/quickshell/notif-img"
   readonly property string soundDir: "/run/current-system/sw/share/sounds/freedesktop/stereo/"
   property int imageSeq: 0
+  property int avatarCaptureRequest: 0
+  property string avatarCaptureSource: ""
+  property var avatarQueue: []
+  property var avatarJob: null
+  property bool avatarCaptureBusy: false
+  property var avatarCaptureGen: ({})
 
   function bannerGroupList() {
     const out = []
@@ -475,17 +481,17 @@ Singleton {
 
   function refreshSnapshot(record) {
     record.updatePending = false
+    const prev = record.snap
     const snap = root.snapshotFor(record.n, record.snap.ts)
-    if (record.avatarTmp !== "" && snap.avatarKey !== record.snap.avatarKey) {
-      Quickshell.execDetached(["rm", "-f", record.avatarTmp])
-      record.avatarTmp = ""
-    }
-    if (record.imageTmp !== "" && snap.image !== record.snap.image) {
+    if (record.imageTmp !== "" && snap.image !== prev.image) {
       NotifStore.run(["rm", "-f", record.imageTmp])
       record.imageTmp = ""
     }
     record.snap = snap
     root.stageImage(record)
+    if (snap.avatarKey !== "" && (snap.avatarKey !== prev.avatarKey || snap.image !== prev.image)) {
+      root.requestAvatarCapture(record)
+    }
     root.bannerRevision += 1
   }
 
@@ -527,12 +533,16 @@ Singleton {
       sticky: root.stickyOf(n),
       hoverPause: false,
       imageTmp: "",
-      avatarTmp: "",
+      avatarKey: "",
       avatarSource: "",
+      avatarPendingSource: "",
+      avatarPendingKey: "",
+      discard: false,
       updatePending: false,
       snap: snap
     }
     root.stageImage(record)
+    root.requestAvatarCapture(record)
     const update = () => root.updateRecord(record)
     const queueUpdate = () => {
       record.updatePending = true
@@ -565,6 +575,7 @@ Singleton {
     if (r.updatePending) {
       root.refreshSnapshot(r)
     }
+    r.discard = r.snap.transient
     root.records = root.records.filter(x => x.n !== n)
     const timestamps = {}
     for (const record of root.records) {
@@ -572,7 +583,7 @@ Singleton {
     }
     persisted.timestamps = JSON.stringify(timestamps)
     if (r.snap.transient) {
-      NotifStore.run(["rm", "-f", r.imageTmp, r.avatarTmp].filter(p => p && p.length > 0))
+      NotifStore.run(["rm", "-f", r.imageTmp].filter(p => p && p.length > 0))
       return
     }
     NotifStore.record({
@@ -586,8 +597,7 @@ Singleton {
       actions: r.snap.actions,
       transient: r.snap.transient,
       imageTmp: r.imageTmp,
-      avatarKey: r.snap.avatarKey,
-      avatarTmp: r.avatarTmp || ""
+      avatarKey: r.snap.avatarKey
     })
   }
 
@@ -614,30 +624,114 @@ Singleton {
     return n.appName + "\u001f" + n.summary
   }
 
-  function captureAvatar(n, item) {
-    const key = root.avatarKeyOf(n)
-    const existing = root.findRecord(n)
-    const source = String(item.source)
-    if (key === "" || source !== String(n.image) || (existing && existing.avatarTmp !== "" && existing.avatarSource === source)) {
+  function requestAvatarCapture(record) {
+    const key = root.avatarKeyOf(record.n)
+    const source = String(record.n.image || "")
+    if (key === "" || source === "") {
       return
     }
-    root.imageSeq += 1
-    const path = root.imageTmpDir + "/avatar-" + root.imageSeq + ".png"
+    if (record.avatarSource === source && record.avatarKey === key) {
+      return
+    }
+    if (record.avatarPendingSource === source && record.avatarPendingKey === key) {
+      return
+    }
+    record.avatarPendingSource = source
+    record.avatarPendingKey = key
+    const gen = (root.avatarCaptureGen[key] || 0) + 1
+    const gens = Object.assign({}, root.avatarCaptureGen)
+    gens[key] = gen
+    root.avatarCaptureGen = gens
+    root.avatarQueue = root.avatarQueue.filter(job => job.key !== key).concat([
+      {
+        key: key,
+        source: source,
+        gen: gen,
+        stamp: Date.now(),
+        record: record
+      }
+    ])
+    root.pumpAvatarCapture()
+  }
+
+  function pumpAvatarCapture() {
+    if (root.avatarCaptureBusy || root.avatarQueue.length === 0) {
+      return
+    }
+    const queue = root.avatarQueue.slice()
+    const job = queue.shift()
+    root.avatarQueue = queue
+    root.avatarJob = job
+    root.avatarCaptureBusy = true
+    root.avatarCaptureSource = job.source
+    root.avatarCaptureRequest += 1
+    avatarCaptureTimer.restart()
+  }
+
+  function avatarCaptureReady(id, item) {
+    const job = root.avatarJob
+    if (!job || id !== root.avatarCaptureRequest || job.grabbed === true) {
+      return
+    }
+    if (String(item.source) !== job.source) {
+      return
+    }
+    job.grabbed = true
+    avatarCaptureTimer.stop()
     item.grabToImage(result => {
-      if (!result || !result.saveToFile(path)) {
+      if (!result) {
+        root.finishAvatarCapture(job, "")
         return
       }
-      const entry = root.findRecord(n)
-      if (entry && root.avatarKeyOf(n) === key && String(item.source) === source) {
-        if (entry.avatarTmp !== "") {
-          Quickshell.execDetached(["rm", "-f", entry.avatarTmp])
-        }
-        entry.avatarTmp = path
-        entry.avatarSource = source
-      } else {
+      root.imageSeq += 1
+      const path = root.imageTmpDir + "/avatar-" + root.imageSeq + ".png"
+      if (!result.saveToFile(path)) {
+        root.finishAvatarCapture(job, "")
+        return
+      }
+      root.finishAvatarCapture(job, path)
+    })
+  }
+
+  function avatarCaptureFailed(id) {
+    const job = root.avatarJob
+    if (!job || id !== root.avatarCaptureRequest) {
+      return
+    }
+    root.finishAvatarCapture(job, "")
+  }
+
+  function finishAvatarCapture(job, path) {
+    if (root.avatarJob !== job) {
+      if (path !== "") {
         Quickshell.execDetached(["rm", "-f", path])
       }
-    })
+      return
+    }
+    avatarCaptureTimer.stop()
+    root.avatarJob = null
+    root.avatarCaptureBusy = false
+    root.avatarCaptureSource = ""
+    const record = job.record
+    if (path !== "") {
+      const latest = root.avatarCaptureGen[job.key] === job.gen
+      const discard = record && (record.discard === true || record.snap.transient === true)
+      if (!latest || discard) {
+        Quickshell.execDetached(["rm", "-f", path])
+      } else {
+        if (record) {
+          record.avatarKey = job.key
+          record.avatarSource = job.source
+          record.avatarPendingSource = ""
+          record.avatarPendingKey = ""
+        }
+        NotifStore.saveAvatar(job.key, path, job.stamp)
+      }
+    } else if (record && record.avatarPendingSource === job.source && record.avatarPendingKey === job.key) {
+      record.avatarPendingSource = ""
+      record.avatarPendingKey = ""
+    }
+    root.pumpAvatarCapture()
   }
 
   function playChime(n) {
@@ -709,6 +803,18 @@ Singleton {
     running: root.bannerVisible
     repeat: true
     onTriggered: root.stepBanner(root.bannerStepMs)
+  }
+
+  Timer {
+    id: avatarCaptureTimer
+
+    interval: 3000
+    running: false
+    onTriggered: {
+      if (root.avatarJob !== null) {
+        root.finishAvatarCapture(root.avatarJob, "")
+      }
+    }
   }
 
   Connections {

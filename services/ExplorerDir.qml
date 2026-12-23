@@ -42,6 +42,8 @@ Singleton {
   property bool probeBusy: false
 
   property var headQueue: []
+  property var headLatest: []
+  property int headSeq: 0
   property var archiveWaits: []
 
   function bounded(command) {
@@ -113,6 +115,11 @@ Singleton {
 
   function cancelRole(owner, role) {
     root.readQueue = root.readQueue.filter(job => job.owner !== owner || job.role !== role)
+    root.headQueue = root.headQueue.filter(job => job.owner !== owner || job.role !== role)
+    root.headLatest = root.headLatest.filter(entry => entry.owner !== owner || entry.role !== role)
+    if (headProc.job && headProc.job.owner === owner && headProc.job.role === role) {
+      headProc.job.canceled = true
+    }
   }
 
   function requestProbe(path, urgent) {
@@ -145,16 +152,38 @@ Singleton {
     if (ExplorerArchive.contains(path)) {
       return
     }
+    root.headSeq += 1
+    const seq = root.headSeq
     root.headQueue = root.headQueue.filter(job => job.owner !== owner || job.role !== role)
+    root.headLatest = root.headLatest.filter(entry => entry.owner !== owner || entry.role !== role)
+    root.headLatest.push({
+      owner: owner,
+      role: role,
+      seq: seq
+    })
     root.headQueue.push({
       path: path,
       role: role,
       owner: owner,
       count: count,
       reverse: reverse,
-      hidden: hidden
+      hidden: hidden,
+      seq: seq
     })
     root.pumpHead()
+  }
+
+  function headCurrent(job) {
+    if (!job || job.canceled === true) {
+      return false
+    }
+    for (let i = 0; i < root.headLatest.length; i++) {
+      const entry = root.headLatest[i]
+      if (entry.owner === job.owner && entry.role === job.role) {
+        return entry.seq === job.seq
+      }
+    }
+    return false
   }
 
   function headCommand(job) {
@@ -174,21 +203,23 @@ Singleton {
   function finishHead(text, timedOut) {
     const job = headProc.job
     headProc.job = null
-    const entries = []
-    const size = text.length
-    let pos = 0
-    while (pos < size) {
-      let end = text.indexOf("\n", pos)
-      if (end < 0) {
-        end = size
+    if (job && root.headCurrent(job)) {
+      const entries = []
+      const size = text.length
+      let pos = 0
+      while (pos < size) {
+        let end = text.indexOf("\n", pos)
+        if (end < 0) {
+          end = size
+        }
+        const entry = end > pos ? root.entryAt(text, pos, end) : null
+        if (entry) {
+          entries.push(entry)
+        }
+        pos = end + 1
       }
-      const entry = end > pos ? root.entryAt(text, pos, end) : null
-      if (entry) {
-        entries.push(entry)
-      }
-      pos = end + 1
+      job.owner.receiveHead?.(job.role, job.path, entries, job.reverse, job.hidden, timedOut)
     }
-    job.owner.receiveHead?.(job.role, job.path, entries, job.reverse, job.hidden, timedOut)
     root.pumpHead()
   }
 

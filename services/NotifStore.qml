@@ -231,11 +231,48 @@ Singleton {
     run(["cp", "-f", src, dst])
   }
 
+  function saveAvatar(key, imagePath, stamp) {
+    if (key === "" || imagePath === "") {
+      return
+    }
+    const at = Math.round(stamp || Date.now())
+    const avatarSql = "INSERT INTO avatars (key,image,updated_at) VALUES (" + sqlText(key) + "," + blobExpr(imagePath) + "," + at + ") ON CONFLICT(key) DO UPDATE SET image=excluded.image,updated_at=excluded.updated_at WHERE excluded.updated_at >= avatars.updated_at RETURNING updated_at"
+    run([sqlite, dbPath, avatarSql], (code, out) => {
+      Quickshell.execDetached(["rm", "-f", imagePath])
+      if (code !== 0 || out.trim().length === 0) {
+        return
+      }
+      const upd = Object.assign({}, root.avatarKeys)
+      upd[key] = at
+      root.avatarKeys = upd
+      root.markAvatarHistory(key)
+    })
+  }
+
+  function markAvatarHistory(key) {
+    let changed = false
+    const next = []
+    for (let i = 0; i < root.history.length; i++) {
+      const entry = root.history[i]
+      if (root.chatKeyOf(entry) !== key || (entry.imageKind === "avatar" && entry.hasImage)) {
+        next.push(entry)
+        continue
+      }
+      changed = true
+      next.push(Object.assign({}, entry, {
+        imageKind: "avatar",
+        hasImage: true
+      }))
+    }
+    if (changed) {
+      root.history = next
+    }
+  }
+
   function record(entry) {
     root.insertSeq += 1
     const seq = root.insertSeq
     const key = entry.avatarKey || ""
-    const avatarTmp = entry.avatarTmp || ""
 
     const insertNotification = () => {
       const avatarReady = key !== "" && root.avatarKeys[key] !== undefined
@@ -279,25 +316,7 @@ Singleton {
       })
     }
 
-    if (key !== "" && avatarTmp !== "") {
-      const avatarSql = "INSERT INTO avatars (key,image,updated_at) VALUES (" + sqlText(key) + "," + blobExpr(avatarTmp) + "," + Math.round(entry.ts) + ") ON CONFLICT(key) DO UPDATE SET image=excluded.image,updated_at=excluded.updated_at WHERE excluded.updated_at >= avatars.updated_at RETURNING updated_at"
-      run([sqlite, dbPath, avatarSql], (code, out) => {
-        if (avatarTmp) {
-          Quickshell.execDetached(["rm", "-f", avatarTmp])
-        }
-        if (code === 0 && out.trim().length > 0) {
-          const upd = Object.assign({}, root.avatarKeys)
-          upd[key] = Math.round(entry.ts)
-          root.avatarKeys = upd
-        }
-        insertNotification()
-      })
-    } else {
-      if (avatarTmp) {
-        Quickshell.execDetached(["rm", "-f", avatarTmp])
-      }
-      insertNotification()
-    }
+    insertNotification()
   }
 
   function removeEntry(id) {

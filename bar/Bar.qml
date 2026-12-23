@@ -188,6 +188,14 @@ PanelWindow {
     enabled: root.autoHide && !LockState.sessionLocked
   }
 
+  AvatarCapture {
+    id: avatarCapture
+
+    active: root.laptop
+    x: -avatarCapture.captureSize
+    y: -avatarCapture.captureSize
+  }
+
   Item {
     id: visual
     x: 0

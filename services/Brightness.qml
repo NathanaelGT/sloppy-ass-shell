@@ -22,6 +22,8 @@ Singleton {
   property bool pendingRestore: false
   property bool dimQueued: false
   property bool restoreQueued: false
+  property int restoreSeq: 0
+  property string restoreCancelPath: ""
   property bool notifyUpdate: false
   property var changeQueue: []
   property var intQueue: []
@@ -142,10 +144,30 @@ Singleton {
     detectProc.running = true
   }
 
+  function cancelRestore() {
+    if (!root.dimmed && !root.pendingRestore && !root.restoreQueued && !root.restoreProc.running && !root.roundTrip) {
+      return
+    }
+    if (root.restoreProc.running && root.restoreCancelPath !== "") {
+      Quickshell.execDetached(["touch", root.restoreCancelPath])
+    }
+    root.dimmed = false
+    persisted.preDim = "{}"
+    persisted.dimDisplays = "{}"
+    root.pendingRestore = false
+    root.restoreQueued = false
+    root.roundTrip = false
+    roundTripTimer.stop()
+    if (root.retryTimer.running && !root.dimQueued) {
+      root.retryTimer.stop()
+    }
+  }
+
   function change(delta) {
     if (Math.round(Math.abs(delta) * 100) <= 0) {
       return
     }
+    root.cancelRestore()
     if (!intProc.running && intQueue.length === 0) {
       root.intBase = root.intLevel
     }
@@ -162,6 +184,7 @@ Singleton {
       detectTimer.restart()
       return
     }
+    root.cancelRestore()
     if (!workProc.running && changeQueue.length === 0) {
       root.extBase = root.extLevel
     }
@@ -228,15 +251,22 @@ Singleton {
     intProc.running = true
   }
 
+  function cancelPrefix() {
+    if (root.restoreProc.running && root.restoreCancelPath.length > 0) {
+      return "touch " + root.restoreCancelPath + "\n"
+    }
+    return ""
+  }
+
   function extScript(delta) {
     const names = Object.keys(ddcMap)
     const name = names[0]
     const disp = ddcMap[name]
-    return ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", readExt(disp), "if [ -n \"$cur\" ]; then", "  new=$(clamp $(( $cur + " + delta + " )))", "  ddcutil setvcp 10 $new --display " + disp + " >/dev/null 2>&1", "  echo \"EXT " + name + " $new 100\"", "fi"].join("\n")
+    return root.cancelPrefix() + ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", readExt(disp), "if [ -n \"$cur\" ]; then", "  new=$(clamp $(( $cur + " + delta + " )))", "  ddcutil setvcp 10 $new --display " + disp + " >/dev/null 2>&1", "  echo \"EXT " + name + " $new 100\"", "fi"].join("\n")
   }
 
   function intScript(delta) {
-    return ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "if [ -n \"$cur\" ]; then", "  new=$(clamp $(( $cur + " + delta + " )))", "  brightnessctl set ${new}% >/dev/null 2>&1", "  echo \"INT eDP-1 $new 100\"", "fi"].join("\n")
+    return root.cancelPrefix() + ["clamp() { local v=$1; [ \"$v\" -lt 0 ] && v=0; [ \"$v\" -gt 100 ] && v=100; echo $v; }", "cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')", "if [ -n \"$cur\" ]; then", "  new=$(clamp $(( $cur + " + delta + " )))", "  brightnessctl set ${new}% >/dev/null 2>&1", "  echo \"INT eDP-1 $new 100\"", "fi"].join("\n")
   }
 
   function dimScript() {
@@ -262,16 +292,17 @@ Singleton {
   function restoreScript() {
     const names = Object.keys(preDim)
     const lines = []
+    const cancel = root.restoreCancelPath
     if (preDim["eDP-1"] !== undefined) {
-      lines.push("brightnessctl set " + preDim["eDP-1"] + "% >/dev/null 2>&1")
-      lines.push("echo \"RST eDP-1 " + preDim["eDP-1"] + " 100\"")
+      lines.push("[ ! -e " + cancel + " ] && brightnessctl set " + preDim["eDP-1"] + "% >/dev/null 2>&1")
+      lines.push("[ ! -e " + cancel + " ] && echo \"RST eDP-1 " + preDim["eDP-1"] + " 100\"")
     }
     for (let i = 0; i < names.length; i++) {
       const name = names[i]
       const value = preDim[name]
       const display = root.dimDisplays[name]
       if (display !== undefined) {
-        lines.push("timeout -s KILL 8 bash -c 'until ddcutil setvcp 10 " + value + " --display " + display + "; do sleep 1; done' >/dev/null 2>&1 && echo \"RST " + name + " " + value + " 100\" &")
+        lines.push("timeout -s KILL 8 bash -c 'until [ -e " + cancel + " ] || ddcutil setvcp 10 " + value + " --display " + display + "; do sleep 1; done; [ ! -e " + cancel + " ]' >/dev/null 2>&1 && echo \"RST " + name + " " + value + " 100\" &")
       }
     }
     lines.push("wait")
@@ -316,6 +347,8 @@ Singleton {
       return false
     }
     root.restoreQueued = false
+    root.restoreSeq += 1
+    root.restoreCancelPath = "/tmp/brightness-restore-" + root.restoreSeq + ".cancel"
     restoreProc.command = ["bash", "-lc", restoreScript()]
     restoreProc.running = true
     procWatchdog.restart()
@@ -380,6 +413,10 @@ Singleton {
   function finishRestore() {
     root.roundTrip = false
     root.dimmed = false
+    if (root.restoreCancelPath !== "") {
+      Quickshell.execDetached(["rm", "-f", root.restoreCancelPath])
+      root.restoreCancelPath = ""
+    }
     root.refresh()
   }
 
