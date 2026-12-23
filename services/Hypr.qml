@@ -10,7 +10,7 @@ Singleton {
   readonly property var workspaces: Hyprland.workspaces ? Hyprland.workspaces.values : []
   readonly property var monitor: Hyprland.focusedMonitor
   readonly property string focusedScreenName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
-  readonly property string activeWindowAddress: Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""
+  readonly property string activeWindowAddress: persisted.windowFocused && Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""
   readonly property string focusedWorkspaceName: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.name : ""
 
   property var fullscreenMap: ({})
@@ -21,6 +21,7 @@ Singleton {
   property string clientsText: ""
   property bool stateBusy: false
   property bool stateQueued: false
+  property bool focusEventSeen: false
 
   function mapBool(map, screen) {
     return map[screen] === true
@@ -136,7 +137,31 @@ Singleton {
     onTriggered: root.refreshState()
   }
 
-  Component.onCompleted: refreshState()
+  Process {
+    id: activeWindowProc
+
+    command: ["hyprctl", "activewindow", "-j"]
+    running: false
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (root.focusEventSeen) {
+          return
+        }
+        let parsed = null
+        try {
+          parsed = JSON.parse(text)
+        } catch (e) {
+          return
+        }
+        persisted.windowFocused = Boolean(parsed && parsed.address)
+      }
+    }
+  }
+
+  Component.onCompleted: {
+    refreshState()
+    activeWindowProc.running = true
+  }
 
   readonly property var toplevels: {
     const out = []
@@ -212,10 +237,22 @@ Singleton {
     Hyprland.dispatch("hl.dsp.exec_cmd(\"" + escaped + "\")")
   }
 
+  PersistentProperties {
+    id: persisted
+
+    reloadableId: "hypr"
+
+    property bool windowFocused: true
+  }
+
   Connections {
     target: Hyprland
 
     function onRawEvent(event) {
+      if (event.name === "activewindowv2") {
+        root.focusEventSeen = true
+        persisted.windowFocused = event.data !== ""
+      }
       if (event.name === "activespecialv2") {
         Hyprland.refreshMonitors()
       }
