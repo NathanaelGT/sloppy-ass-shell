@@ -738,6 +738,7 @@ Item {
   property bool popupOpen: false
   property bool captureEscape: false
   property bool dragActive: false
+  property bool dragClosePending: false
   readonly property bool exitCloseActive: open && dismissOnBackdrop && !root.dragActive
   readonly property bool exitCloseHold: cardHovered || Panels.barHoverScreen === screenId || popupOpen || root.dragActive || (root.scrollDriver ? root.scrollDriver.dragActive : false) || (root.typingActive && root.ownerFocused)
   readonly property bool keepOpen: exitCloseHold || (root.scrollDriver ? root.scrollDriver.animating : false)
@@ -976,6 +977,7 @@ Item {
   }
 
   onOpenChanged: {
+    root.dragClosePending = false
     root.closePending = !root.open
     if (root.panelName !== "") {
       if (root.open) {
@@ -992,6 +994,13 @@ Item {
       root.exitCloseArmed = false
       root.cardHovered = false
       exitTimer.stop()
+    }
+  }
+
+  onDragActiveChanged: if (!root.dragActive && root.dragClosePending) {
+    root.dragClosePending = false
+    if (root.open && root.dismissOnBackdrop && Hypr.focusedWorkspaceName !== root.workspaceAtOpen) {
+      Panels.close()
     }
   }
 
@@ -1097,10 +1106,12 @@ Item {
     }
 
     function onFocusedWorkspaceNameChanged() {
-      if (!root.open || !root.dismissOnBackdrop) {
+      if (!root.open || !root.dismissOnBackdrop || root.dragActive) {
+        root.dragClosePending = root.open && root.dismissOnBackdrop && root.dragActive && Hypr.focusedWorkspaceName !== root.workspaceAtOpen
         return
       }
       if (Hypr.focusedWorkspaceName === root.workspaceAtOpen) {
+        root.dragClosePending = false
         return
       }
       Panels.close()
