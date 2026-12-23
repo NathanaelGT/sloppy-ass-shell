@@ -591,6 +591,10 @@ PanelBase {
       root.scanDecoded = root.parseWifiPayload(msg.payload)
       return
     }
+    if (joinProc.running) {
+      root.scanStatus = "Still connecting to " + root.scanTarget
+      return
+    }
     root.handleScanPayload(msg.payload)
   }
   function scanProcExited(code) {
