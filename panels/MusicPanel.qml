@@ -285,10 +285,16 @@ PanelBase {
     for (let j = 0; j < items.length; j++) {
       present[items[j].id] = true
     }
+    const stale = []
     for (let i = queueModel.count - 1; i >= 0; i--) {
       if (!present[queueModel.get(i).qid]) {
-        queueModel.remove(i)
+        stale.push(i)
       }
+    }
+    if (stale.length === queueModel.count) {
+      queueModel.clear()
+    } else {
+      stale.forEach(i => queueModel.remove(i))
     }
     const order = []
     for (let i = 0; i < queueModel.count; i++) {
