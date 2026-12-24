@@ -616,7 +616,7 @@ Singleton {
   }
 
   function requestArgs(url) {
-    return ["curl", "-s", "--max-time", "10", "-A", "Mozilla/5.0", "--http1.1", "--tls-max", "1.2", url]
+    return ["curl", "-s", "--max-time", "10", "-A", "Mozilla/5.0", "--tls-max", "1.2", url]
   }
 
   function parse(text) {
