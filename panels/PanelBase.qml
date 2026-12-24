@@ -788,7 +788,7 @@ Item {
   Behavior on cardHeight {
     enabled: root.animateCardHeight && root.geometrySettled
     NumberAnimation {
-      duration: 220
+      duration: 110
       easing.type: Easing.OutCubic
     }
   }
@@ -796,7 +796,7 @@ Item {
   Behavior on cardWidth {
     enabled: root.animateCardWidth && root.geometrySettled
     NumberAnimation {
-      duration: 220
+      duration: 110
       easing.type: Easing.OutCubic
     }
   }

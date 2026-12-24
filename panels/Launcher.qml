@@ -11,12 +11,17 @@ PanelBase {
   panelName: "launcher"
   align: "center"
   topMargin: Math.round((modelData ? modelData.height : 0) * 0.16)
-  cardWidth: Theme.panelWidth
+  property real cardWidthTarget: root.customViewWidth > 0 ? root.customViewWidth : Theme.panelWidth
+  property real smoothCardWidth: root.cardWidthTarget
+  cardWidth: {
+    const parity = root.width % 2
+    return Math.max(1, Math.round((root.smoothCardWidth - parity) / 2) * 2 + parity)
+  }
   maxCardHeight: Math.min(Math.round((modelData ? modelData.height : 0) * 0.7), root.contentPad * 2 + root.headerHeight + Theme.gap + root.listCap)
   exclusiveFocus: true
   autoFocusKeyCatcher: false
   animateCardHeight: true
-  scrollDriver: listScroll
+  scrollDriver: root.customViewActive ? null : listScroll
 
   property string query: ""
   property int selectedIndex: 0
@@ -35,7 +40,7 @@ PanelBase {
   readonly property int iconSlotSize: Math.round(24 * Theme.scale)
   readonly property int textGap: Math.round(12 * Theme.scale)
   readonly property int starSize: Math.round(24 * Theme.scale)
-  readonly property int headerHeight: searchRow.height + Theme.gap + 1
+  readonly property int headerHeight: root.viewOwnsInput ? searchRow.height + Math.round(20 * Theme.scale) : searchRow.height + Theme.gap + 1
   readonly property int listCap: root.maxVisibleRows * root.rowHeight + (root.maxVisibleRows - 1) * Theme.gap
   readonly property int rowTextRight: root.iconInset + root.starSize
 
@@ -89,7 +94,12 @@ PanelBase {
   property var currentProvider: null
   readonly property bool providerMode: root.currentProvider !== null
   readonly property bool pillActive: root.providerMode
+  readonly property string customViewUrl: root.currentProvider && root.currentProvider.view ? String(root.currentProvider.view) : ""
+  readonly property bool customViewActive: root.providerMode && root.customViewUrl.length > 0
+  readonly property bool viewOwnsInput: root.customViewActive && root.currentProvider.viewOwnsInput === true
+  readonly property int customViewWidth: root.customViewActive && root.currentProvider.viewWidth ? Number(root.currentProvider.viewWidth) : 0
   property bool syncingInput: false
+  property bool syncingTerm: false
   property var paramValues: ({})
   property var paramCandidates: []
   property int paramCandidateIndex: -1
@@ -892,7 +902,8 @@ PanelBase {
       searchedValues: "",
       loading: false,
       error: "",
-      results: []
+      results: [],
+      meta: ({})
     }
   }
 
@@ -907,7 +918,8 @@ PanelBase {
       searchedValues: root.providerValuesKey,
       loading: false,
       error: parsed.error,
-      results: parsed.results
+      results: parsed.results,
+      meta: parsed.meta ? parsed.meta : ({})
     }
   }
 
@@ -922,7 +934,8 @@ PanelBase {
       searchedValues: current.searchedValues,
       loading: current.loading,
       error: current.error,
-      results: current.results
+      results: current.results,
+      meta: current.meta ? current.meta : ({})
     }
     for (let name in patch) {
       next[name] = patch[name]
@@ -1204,6 +1217,48 @@ PanelBase {
     return root.currentProvider.cardHint(root.providerCtx())
   }
 
+  function setProviderTerm(text) {
+    if (!root.providerMode) {
+      return false
+    }
+    const raw = String(text === undefined || text === null ? "" : text)
+    root.syncingTerm = true
+    root.query = "@" + root.activeProviderKey + " " + raw
+    root.syncingTerm = false
+    return true
+  }
+
+  function setParams(map) {
+    if (!map) {
+      return false
+    }
+    const values = {}
+    const existing = Object.keys(root.paramValues)
+    for (let i = 0; i < existing.length; i++) {
+      values[existing[i]] = root.paramValues[existing[i]]
+    }
+    const keys = Object.keys(map)
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]
+      if (!root.findParam(key)) {
+        continue
+      }
+      const val = String(map[key])
+      values[key] = {
+        value: val,
+        text: val,
+        error: "",
+        set: true
+      }
+    }
+    root.paramValues = values
+    return true
+  }
+
+  function search() {
+    return root.runProviderSearch()
+  }
+
   function focusTerm() {
     root.commitParam()
     root.focusLock = true
@@ -1212,7 +1267,11 @@ PanelBase {
     root.paramCandidates = []
     root.paramCandidateIndex = -1
     Qt.callLater(function () {
-      searchInput.forceActiveFocus()
+      if (root.viewOwnsInput && customViewLoader.item && customViewLoader.item.focusInput) {
+        customViewLoader.item.focusInput()
+      } else {
+        searchInput.forceActiveFocus()
+      }
       root.focusLock = false
     })
   }
@@ -1405,6 +1464,10 @@ PanelBase {
 
   function onParamPicked(key, value) {
     root.writeParam(key, value, value, "", true)
+    root.setParamBase(key, value)
+    if (root.paramDirty === key) {
+      root.paramDirty = ""
+    }
     root.dropdownOpen = false
     root.paramCandidates = []
     root.paramCandidateIndex = -1
@@ -1497,7 +1560,7 @@ PanelBase {
   }
 
   function syncInputToQuery() {
-    if (root.syncingInput) {
+    if (root.syncingInput || root.viewOwnsInput) {
       return
     }
     root.syncingInput = true
@@ -1572,12 +1635,38 @@ PanelBase {
     return trimmed.slice(1).split(/\s+/)[0]
   }
 
+  function providerListIndex(key) {
+    for (let i = 0; i < Providers.providers.length; i++) {
+      if (Providers.providers[i].key === key) {
+        return i
+      }
+    }
+    return -1
+  }
+
+  function selectProviderInList(key) {
+    const index = root.providerListIndex(key)
+    if (index < 0) {
+      return false
+    }
+    root.selectedIndex = index
+    Qt.callLater(function () {
+      if (root.atMode && !root.providerMode && root.atToken.length === 0) {
+        root.selectedIndex = index
+        root.ensureRowVisible(index)
+      }
+    })
+    return true
+  }
+
   function handleAtBackspace() {
     if (searchInput.text.length > 0 || searchInput.selectionStart !== searchInput.selectionEnd) {
       return false
     }
     if (root.pillActive) {
+      const providerKey = root.activeProviderKey
       root.query = "@"
+      root.selectProviderInList(providerKey)
       return true
     }
     if (root.atModeQuery()) {
@@ -1591,9 +1680,17 @@ PanelBase {
     if (!root.pillActive) {
       return false
     }
-    const term = searchInput.text
+    const providerKey = root.activeProviderKey
+    const term = root.viewOwnsInput ? root.providerTerm : searchInput.text
     root.query = term.length > 0 ? term : "@"
-    searchInput.forceActiveFocus()
+    if (term.length === 0) {
+      root.selectProviderInList(providerKey)
+    }
+    Qt.callLater(function () {
+      if (!root.viewOwnsInput) {
+        searchInput.forceActiveFocus()
+      }
+    })
     return true
   }
 
@@ -1606,7 +1703,9 @@ PanelBase {
     }
     root.query = "@" + provider.key + " "
     root.syncInputToQuery()
-    searchInput.forceActiveFocus()
+    if (!root.viewOwnsInput) {
+      searchInput.forceActiveFocus()
+    }
     return true
   }
 
@@ -1629,7 +1728,8 @@ PanelBase {
       searchedValues: root.providerValuesKey,
       loading: true,
       error: "",
-      results: []
+      results: [],
+      meta: ({})
     })
     const proc = root.providerProc(key)
     root.armProviderWatchdog(key)
@@ -1662,7 +1762,8 @@ PanelBase {
     root.updateSession(key, {
       loading: false,
       error: parsed.error,
-      results: parsed.results
+      results: parsed.results,
+      meta: parsed.meta ? parsed.meta : ({})
     })
   }
 
@@ -1679,7 +1780,8 @@ PanelBase {
     root.updateSession(key, {
       loading: false,
       error: provider ? provider.errorText : "",
-      results: []
+      results: [],
+      meta: ({})
     })
   }
 
@@ -1706,7 +1808,8 @@ PanelBase {
       searchedValues: root.providerValuesKey,
       loading: false,
       error: "",
-      results: parsed.results
+      results: parsed.results,
+      meta: parsed.meta ? parsed.meta : ({})
     })
     return true
   }
@@ -1859,7 +1962,12 @@ PanelBase {
   }
 
   function testSetQuery(text) {
-    searchInput.text = text
+    const next = String(text)
+    if (root.viewOwnsInput) {
+      root.query = next
+      return true
+    }
+    searchInput.text = next
     return true
   }
 
@@ -1947,6 +2055,10 @@ PanelBase {
       paramCandidateIndex: root.paramCandidateIndex,
       paramCandidates: root.paramCandidateLabels(),
       params: root.testParams(),
+      customView: root.customViewActive,
+      viewOwnsInput: root.viewOwnsInput,
+      cardWidth: root.cardWidth,
+      viewState: customViewLoader.item && customViewLoader.item.testViewState ? customViewLoader.item.testViewState() : null,
       clipboard: Quickshell.clipboardText,
       rows: rows,
       layout: root.testLayout()
@@ -2223,6 +2335,14 @@ PanelBase {
     root.prevCount = n
   }
 
+  Behavior on smoothCardWidth {
+    enabled: root.geometrySettled
+    NumberAnimation {
+      duration: 110
+      easing.type: Easing.OutCubic
+    }
+  }
+
   Timer {
     id: xfadeTimer
 
@@ -2293,13 +2413,39 @@ PanelBase {
     root.initParams(provider)
     root.focusTarget = "term"
     root.dropdownOpen = false
-    const params = Providers.paramsOf(provider)
-    for (let i = 0; i < params.length; i++) {
-      if (params[i].required === true) {
-        root.focusParam(params[i].key)
-        break
+    if (root.customViewActive) {
+      root.abortXfade()
+    }
+    if (!root.viewOwnsInput) {
+      const params = Providers.paramsOf(provider)
+      for (let i = 0; i < params.length; i++) {
+        if (params[i].required === true) {
+          root.focusParam(params[i].key)
+          break
+        }
       }
     }
+  }
+
+  onViewOwnsInputChanged: {
+    if (root.viewOwnsInput) {
+      root.syncingInput = true
+      searchInput.text = ""
+      root.syncingInput = false
+      return
+    }
+    if (root.open) {
+      root.syncInputToQuery()
+      Qt.callLater(function () {
+        if (!root.viewOwnsInput && root.open) {
+          searchInput.forceActiveFocus()
+        }
+      })
+    }
+  }
+
+  onCardWidthChanged: if (root.dropdownOpen) {
+    Qt.callLater(root.positionDropdown)
   }
 
   onSelectedChanged: if (selected >= 0) {
@@ -2359,7 +2505,7 @@ PanelBase {
         anchors.left: searchIconSlot.right
         anchors.leftMargin: root.pillActive ? 0 : root.textGap
         anchors.verticalCenter: parent.verticalCenter
-        visible: root.pillActive
+        visible: root.pillActive && !root.viewOwnsInput
         width: visible ? root.iconSlotSize : 0
         height: visible ? root.iconSlotSize : 0
 
@@ -2380,16 +2526,61 @@ PanelBase {
       }
 
       Row {
+        id: customProviderBar
+
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Math.round(8 * Theme.scale)
+        visible: root.viewOwnsInput
+
+        Icon {
+          anchors.verticalCenter: parent.verticalCenter
+          name: "chevron-left"
+          color: customBackMouse.containsMouse ? Theme.text : Theme.subtext
+          font.pixelSize: Theme.iconSize
+        }
+
+        Image {
+          anchors.verticalCenter: parent.verticalCenter
+          width: root.iconSlotSize
+          height: root.iconSlotSize
+          source: root.currentProvider ? root.currentProvider.logo : ""
+          sourceSize: Qt.size(width, height)
+          fillMode: Image.PreserveAspectFit
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.currentProvider ? root.currentProvider.name : ""
+          color: Theme.text
+          font.family: Theme.fontFamily
+          font.pixelSize: Theme.fontSizeLarge
+          font.weight: Font.Medium
+        }
+      }
+
+      MouseArea {
+        id: customBackMouse
+
+        anchors.fill: customProviderBar
+        anchors.margins: -Math.round(4 * Theme.scale)
+        visible: root.viewOwnsInput
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.clearPill()
+      }
+
+      Row {
         id: paramChips
 
         anchors.left: providerBadge.right
         anchors.leftMargin: Math.round(8 * Theme.scale)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.chipRowGap
-        visible: root.providerParams().length > 0
+        visible: !root.viewOwnsInput && root.providerParams().length > 0
 
         Repeater {
-          model: root.providerParams()
+          model: root.viewOwnsInput ? [] : root.providerParams()
 
           delegate: ParamChip {
             id: chipItem
@@ -2428,12 +2619,13 @@ PanelBase {
         anchors.right: parent.right
         anchors.rightMargin: root.iconInset
         anchors.verticalCenter: parent.verticalCenter
+        visible: !root.viewOwnsInput
         color: Theme.text
         selectionColor: Theme.primary
         selectedTextColor: Theme.onAccent
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeLarge
-        focus: root.focusTarget === "term"
+        focus: !root.viewOwnsInput && root.focusTarget === "term"
         clip: true
         onTextChanged: root.handleSearchText(text)
         onAccepted: root.acceptCurrent()
@@ -2492,12 +2684,14 @@ PanelBase {
       width: parent.width
       height: 1
       color: Theme.surfaceHigh
+      visible: !root.viewOwnsInput
     }
   }
 
   overlayData: ParamDropdown {
     id: paramDropdown
 
+    width: root.customViewActive && root.activeChip ? Math.max(Theme.dropdownWidth, root.activeChip.width) : Theme.dropdownWidth
     candidates: root.paramCandidates
     currentIndex: root.paramCandidateIndex
     currentValue: root.paramValueOf(root.focusTarget)
@@ -2507,6 +2701,9 @@ PanelBase {
       const item = root.paramCandidates[index]
       if (item) {
         root.onParamPicked(root.focusTarget, Providers.valueOf(item))
+        if (root.viewOwnsInput) {
+          root.focusTerm()
+        }
       }
     }
   }
@@ -2515,8 +2712,26 @@ PanelBase {
     id: swapArea
 
     width: parent.width
-    height: morphCard.visible && list.visible ? morphCard.emptyHeight : (morphCard.visible ? morphCard.height : list.height)
+    height: root.customViewActive ? customViewLoader.height : (morphCard.visible && list.visible ? morphCard.emptyHeight : (morphCard.visible ? morphCard.height : list.height))
     clip: true
+
+    Loader {
+      id: customViewLoader
+
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: item ? item.implicitHeight : 0
+      active: root.customViewActive
+      visible: root.customViewActive
+      focus: root.customViewActive && root.viewOwnsInput && root.focusTarget === "term"
+      source: root.customViewUrl
+      onLoaded: {
+        if (item) {
+          item.launcher = root
+        }
+      }
+    }
 
     Rectangle {
       id: morphCard
@@ -2528,7 +2743,7 @@ PanelBase {
       anchors.right: parent.right
       anchors.top: parent.top
       height: morphCard.mode === "command" ? root.rowHeight : morphCard.emptyHeight
-      visible: root.xfadeHold || root.rowCount === 0 || (root.commandMode && root.commandText.length > 0)
+      visible: !root.customViewActive && (root.xfadeHold || root.rowCount === 0 || (root.commandMode && root.commandText.length > 0))
       z: 1
       radius: Theme.rowRadius
       color: Theme.surface
@@ -2813,7 +3028,7 @@ PanelBase {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.top: parent.top
-      visible: !morphCard.visible || root.xfadeActive
+      visible: !root.customViewActive && (!morphCard.visible || root.xfadeActive)
       entries: root.shownEntries
       reorderAnimation: false
       fadeAnimation: false
