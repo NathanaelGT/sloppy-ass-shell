@@ -37,6 +37,13 @@ q osdShow >/dev/null
 check "volume popup shows" until_true field_is osdState .shown true eDP-1
 check "volume popup hides" until_true field_is osdState .windowVisible false eDP-1
 
+focus_screen HDMI-A-1
+q osdShowOn eDP-1 >/dev/null
+check "targeted popup shows on its screen" until_true field_is osdState .shown true eDP-1
+check "targeted popup ignores focused screen" until_true field_is osdState .shown false HDMI-A-1
+check "targeted popup hides" until_true field_is osdState .windowVisible false eDP-1
+focus_screen eDP-1
+
 notify-send -u low Smoke "Banner test"
 check "notification banner" until_true field_is bannerState .present true
 

@@ -262,7 +262,7 @@ ShellRoot {
     }
 
     function showBrightness(): void {
-      Osd.show(Brightness.level > 0.5 ? "sun-high" : "sun-low", Math.round(Brightness.level * 100) + "%", Brightness.level)
+      Osd.show(Brightness.level > 0.5 ? "sun-high" : "sun-low", Math.round(Brightness.level * 100) + "%", Brightness.level, false, Brightness.lastTouchedScreen)
     }
   }
 
@@ -1124,6 +1124,19 @@ ShellRoot {
         enabled: true,
         focused: Hypr.focusedScreenName,
         pin: Osd.pinScreen
+      })
+    }
+
+    function osdShowOn(screen: string): string {
+      if (!TestDriver.active) {
+        return "{\"enabled\":false}"
+      }
+      Osd.show("volume-3", "50%", 0.5, true, screen)
+      return JSON.stringify({
+        enabled: true,
+        focused: Hypr.focusedScreenName,
+        pin: Osd.pinScreen,
+        target: screen
       })
     }
 

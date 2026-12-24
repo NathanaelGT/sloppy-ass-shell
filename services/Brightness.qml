@@ -14,6 +14,7 @@ Singleton {
   property bool intReadStale: false
   property bool extReadStale: false
   property bool lastTouchedInt: true
+  property string lastTouchedScreen: ""
   property var ddcMap: ({})
   property alias dimmed: persisted.dimmed
   readonly property var preDim: JSON.parse(persisted.preDim)
@@ -168,6 +169,7 @@ Singleton {
       return
     }
     root.cancelRestore()
+    root.lastTouchedScreen = "eDP-1"
     if (!intProc.running && intQueue.length === 0) {
       root.intBase = root.intLevel
     }
@@ -185,6 +187,7 @@ Singleton {
       return
     }
     root.cancelRestore()
+    root.lastTouchedScreen = Object.keys(root.ddcMap)[0]
     if (!workProc.running && changeQueue.length === 0) {
       root.extBase = root.extLevel
     }
@@ -434,6 +437,7 @@ Singleton {
       dimmed: root.dimmed,
       roundTrip: root.roundTrip,
       preDim: root.preDim,
+      lastTouchedScreen: root.lastTouchedScreen,
       level: root.level,
       intLevel: root.intLevel,
       extLevel: root.extLevel,

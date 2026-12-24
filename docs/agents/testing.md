@@ -19,6 +19,15 @@ input-injection fallback — live in `AGENTS.md`.
   (`test currentDevice`) and volumes before audible/routing tests
   (`routeStream`, `defaultDevice`, `wpctl`); restore after.
 
+## OSD
+
+`test osdShow` shows the volume OSD on the focused screen; `test osdShowOn
+<screen>` targets a screen explicitly (overriding a held pin) and reports
+`focused`, `pin` and `target`; `test osdState <screen>` dumps that popup's
+shown/exiting/slide/mask state plus the global pin and visibility. Assert on
+`shown`/`windowVisible`/`pin`; brightness changes target the affected screen
+(eDP-1 internal, the first DDC display external) per ADR-0025.
+
 ## Volume
 
 `test deviceNames` → `test editorRect`,

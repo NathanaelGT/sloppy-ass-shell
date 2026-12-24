@@ -4,7 +4,8 @@
 
 accepted; supersedes the OSD's floating-pill treatment and its
 live-focus screen gate described in ADR-0011's context. The mapped-once
-window is superseded by ADR-0024.
+window is superseded by ADR-0024; the pin rule is amended for brightness by
+ADR-0025.
 
 ## Context
 

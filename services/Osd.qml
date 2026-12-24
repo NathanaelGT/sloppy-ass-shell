@@ -13,12 +13,15 @@ Singleton {
   property real value: -1
   property bool volumeIcon: false
 
-  function show(iconName, text, amount, usesVolumeIcon) {
+  function show(iconName, text, amount, usesVolumeIcon, targetScreen) {
     icon = iconName
     label = text
     value = amount
     volumeIcon = usesVolumeIcon === true
-    if (!pinHeld || !screenAlive(pinScreen)) {
+    if (targetScreen) {
+      pinScreen = screenAlive(targetScreen) ? targetScreen : Hypr.focusedScreenName
+      pinHeld = true
+    } else if (!pinHeld || !screenAlive(pinScreen)) {
       pinScreen = Hypr.focusedScreenName
       pinHeld = true
     }
