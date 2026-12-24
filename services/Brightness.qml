@@ -145,10 +145,10 @@ Singleton {
   }
 
   function cancelRestore() {
-    if (!root.dimmed && !root.pendingRestore && !root.restoreQueued && !root.restoreProc.running && !root.roundTrip) {
+    if (!root.dimmed && !root.pendingRestore && !root.restoreQueued && !restoreProc.running && !root.roundTrip) {
       return
     }
-    if (root.restoreProc.running && root.restoreCancelPath !== "") {
+    if (restoreProc.running && root.restoreCancelPath !== "") {
       Quickshell.execDetached(["touch", root.restoreCancelPath])
     }
     root.dimmed = false
@@ -158,8 +158,8 @@ Singleton {
     root.restoreQueued = false
     root.roundTrip = false
     roundTripTimer.stop()
-    if (root.retryTimer.running && !root.dimQueued) {
-      root.retryTimer.stop()
+    if (retryTimer.running && !root.dimQueued) {
+      retryTimer.stop()
     }
   }
 
@@ -252,7 +252,7 @@ Singleton {
   }
 
   function cancelPrefix() {
-    if (root.restoreProc.running && root.restoreCancelPath.length > 0) {
+    if (restoreProc.running && root.restoreCancelPath.length > 0) {
       return "touch " + root.restoreCancelPath + "\n"
     }
     return ""
