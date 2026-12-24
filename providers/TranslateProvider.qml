@@ -9,6 +9,9 @@ Singleton {
   readonly property string name: "Translate"
   readonly property string desc: "Translate words and sentences"
   readonly property url logo: "../assets/google-translate.svg"
+  readonly property url view: Qt.resolvedUrl("TranslateView.qml")
+  readonly property int viewWidth: Math.round(620 * Theme.scale)
+  readonly property bool viewOwnsInput: true
   readonly property var params: [
     {
       key: "from",
@@ -28,6 +31,7 @@ Singleton {
       label: "to",
       type: "enum",
       required: true,
+      default: "en",
       list: root.targetLanguages,
       hiddenList: root.otherLanguages,
       size: 5,
@@ -41,6 +45,7 @@ Singleton {
   readonly property var sourceLanguages: [
     {
       value: "auto",
+      label: "Detect language",
       name: ""
     },
     {
@@ -611,6 +616,29 @@ Singleton {
     }
   ]
 
+  function languageName(code) {
+    const c = String(code === undefined || code === null ? "" : code).trim().toLowerCase()
+    if (c === "auto") {
+      return "Detect language"
+    }
+    const lists = [root.sourceLanguages, root.otherLanguages]
+    for (let i = 0; i < lists.length; i++) {
+      const list = lists[i]
+      for (let j = 0; j < list.length; j++) {
+        if (list[j].value === c) {
+          if (list[j].name && list[j].name.length > 0) {
+            return list[j].name
+          }
+          if (list[j].label && list[j].label.length > 0) {
+            return list[j].label
+          }
+          return c
+        }
+      }
+    }
+    return c
+  }
+
   function buildUrl(ctx) {
     return "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + ctx.values.from + "&tl=" + ctx.values.to + "&dt=t&q=" + encodeURIComponent(ctx.term)
   }
@@ -635,7 +663,10 @@ Singleton {
     }
     return {
       results: [translation],
-      error: ""
+      error: "",
+      meta: {
+        detectedLang: root.mapDetectedLang(data)
+      }
     }
   }
 
@@ -645,6 +676,12 @@ Singleton {
       data = JSON.parse(payload)
     } catch (e) {
       data = null
+    }
+    let detected = ""
+    if (data && typeof data.detectedLang === "string") {
+      detected = data.detectedLang.trim().toLowerCase()
+    } else {
+      detected = root.mapDetectedLang(data)
     }
     if (data && typeof data.translation === "string") {
       data = data.translation
@@ -658,7 +695,10 @@ Singleton {
     }
     return {
       results: [translation],
-      error: ""
+      error: "",
+      meta: {
+        detectedLang: detected
+      }
     }
   }
 
@@ -725,6 +765,13 @@ Singleton {
       action: "search",
       copyText: ""
     }
+  }
+
+  function mapDetectedLang(data) {
+    if (!data || typeof data.length !== "number" || data.length <= 2) {
+      return ""
+    }
+    return typeof data[2] === "string" ? data[2].trim().toLowerCase() : ""
   }
 
   function mapTranslation(data) {

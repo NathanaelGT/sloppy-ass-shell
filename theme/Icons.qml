@@ -80,6 +80,7 @@ Singleton {
       "repeat": "\ueb72",
       "repeat-once": "\ueb71",
       "arrows-shuffle": "\uf000",
+      "arrows-exchange": "\uf1f4",
       "arrow-back-up": "\ueb77",
       "screenshot": "\uf201",
       "cut": "\uea86",
